@@ -4,6 +4,20 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.8.0] - 2026-10-27
+
+### Adicionado
+- **Configurações** (botão direito na logo do Jrector ou no ícone perto do relógio > Configurações…), aplicadas ao reiniciar, com o botão **Reiniciar agora**:
+  - **Idioma:** Português, English ou Español.
+  - **Tema:** Black (cinzas neutros, estilo Premiere), DaVinci (cinza médio com laranja) ou Liquid Glass (estilo Apple: painéis brancos, cantos bem redondos e borda de vidro).
+  - **Tamanho da interface:** Pequeno, Médio ou Grande.
+- Logo nova do Jrector (tesoura sobre a timeline) no ícone, nos atalhos, na bandeja e nas janelas.
+
+### Mudado
+- Interface mais escura e minimalista: cinzas neutros, azul só nos botões principais e controles, abas selecionadas em cinza discreto, toggles finos.
+- Sliders menores e mais finos; no Autocut, volume mínimo e máximo lado a lado e os tempos em duas colunas.
+- Cantos arredondados em botões, abas, caixas e cartões.
+
 ## [3.7.3] - 2026-10-27
 
 Primeira versão do Jrector, criada a partir do Jcut 3.7.3 (com o ✂ Trecho do Downloader).
