@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Jrector Link</title>
+<style>
+  body { margin: 0; padding: 14px; background: #1d1d1d; color: #ddd; font: 12px "Segoe UI", sans-serif; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #666; }
+  .on { background: #3fae6f; }
+  small { color: #888; display: block; margin-top: 8px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div class="row"><div id="dot" class="dot"></div><b id="status">Procurando o Jrector…</b></div>
+<small id="detail">Abra o Jrector no computador: a timeline ativa é enviada para ele automaticamente.</small>
+<script>
+// Envia a sequência ativa a cada 1,5 s para o Jrector (Autocut, Downloader e Finder)
+// e executa os comandos que voltam na resposta de cada um.
+var SERVERS = ["http://127.0.0.1:47331", "http://127.0.0.1:47332", "http://127.0.0.1:47333"];
+var live = {};   // apps que responderam na última rodada: só esses entram no canal rápido
+
+function jsx(code) {
+  return new Promise(function (resolve) { window.__adobe_cep__.evalScript(code, resolve); });
+}
+
+function post(server, route, body) {
+  return fetch(server + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: body })
+    .then(function (r) { return r.json(); });
+}
+
+function setStatus(on, text) {
+  document.getElementById("dot").className = "dot" + (on ? " on" : "");
+  document.getElementById("status").textContent = on ? "Conectado ao Jrector" : "Jrector fechado";
+  if (text) document.getElementById("detail").textContent = text;
+}
+
+var HOST_JSX = decodeURIComponent(window.__adobe_cep__.getSystemPath("extension")).replace(/^file:\/*/, "") + "/host.jsx";
+
+function run(server, cmd) {
+  var code;
+  if (cmd.cmd === "import_xml") code = "autocutImportXml(" + JSON.stringify(cmd.path) + ")";
+  else if (cmd.cmd === "import_files") code = "autocutImportFiles(" + JSON.stringify(cmd.paths) + "," + JSON.stringify(cmd.bin) + ")";
+  else if (cmd.cmd === "list_effects") code = "autocutListEffects()";
+  else if (cmd.cmd === "apply_effect") code = "autocutApplyEffect(" + JSON.stringify(cmd.kind) + "," + JSON.stringify(cmd.name) + ")";
+  else if (cmd.cmd === "apply_preset") code = "autocutApplyPreset(" + JSON.stringify(cmd.preset) + ")";
+  else if (cmd.cmd === "probe") code = "autocutProbe()";
+  else if (cmd.cmd === "ease") code = "autocutEase(" + JSON.stringify(cmd.job) + ")";
+  else if (cmd.cmd === "set_markers") code = "autocutSetMarkers(" + JSON.stringify(cmd.job) + ")";
+  else if (cmd.cmd === "cut_in_place") code = "autocutCutInPlace(" + JSON.stringify(cmd.job) + ")";
+  // funções novas do host.jsx (sempre "autocut…" com um objeto de argumento): não precisam mudar este arquivo
+  else if (cmd.cmd === "call" && /^autocut[A-Za-z]+$/.test(cmd.fn || "")) code = cmd.fn + "(" + JSON.stringify(cmd.job || {}) + ")";
+  else return;
+  // relê o host.jsx da pasta da extensão antes de cada comando: uma atualização do Jrector vale sem reiniciar o Premiere
+  code = "try { $.evalFile(" + JSON.stringify(HOST_JSX) + "); } catch (e) {}" + code;
+  jsx(code).then(function (raw) {
+    var res;
+    try { res = JSON.parse(raw); } catch (e) { res = { ok: false, error: String(raw) }; }
+    res.id = cmd.id;
+    return post(server, "/premiere/result", JSON.stringify(res));
+  });
+}
+
+function tick() {
+  jsx("autocutState()").then(function (state) {
+    var info = {};
+    try { info = JSON.parse(state); } catch (e) { info = {}; }
+    var calls = SERVERS.map(function (server) {
+      return post(server, "/premiere/state", state).then(function (resp) {
+        live[server] = true;
+        (resp.commands || []).forEach(function (cmd) { run(server, cmd); });
+        return true;
+      }).catch(function () { live[server] = false; return false; });
+    });
+    return Promise.all(calls).then(function (results) {
+      var clips = (info.clips || []).length;
+      if (results.indexOf(true) >= 0) {
+        setStatus(true, info.sequence ? ("Sequência: " + info.sequence + " · " + clips + " clipe(s)") : "Nenhuma sequência aberta.");
+      } else {
+        setStatus(false, "Abra o Jrector no computador: a timeline ativa é enviada para ele automaticamente.");
+      }
+    });
+  }).then(function () { setTimeout(tick, 1500); }, function () { setTimeout(tick, 1500); });
+}
+
+// canal rápido: busca só os comandos pendentes (sem reenviar a timeline) a cada 0,2 s,
+// para o Finder aplicar efeitos na hora em que você aperta Enter
+function fast() {
+  var calls = SERVERS.filter(function (s) { return live[s]; }).map(function (server) {
+    return post(server, "/premiere/commands", "{}").then(function (resp) {
+      (resp.commands || []).forEach(function (cmd) { run(server, cmd); });
+    }).catch(function () { live[server] = false; });
+  });
+  Promise.all(calls).then(function () { setTimeout(fast, 200); });
+}
+
+tick();
+fast();
+</script>
+</body>
+</html>

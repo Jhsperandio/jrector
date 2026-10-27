@@ -1,0 +1,4 @@
+# A extensão Jrector Link pode ser assinada (META-INF/signatures.xml guarda o SHA-256 de cada arquivo): o git não pode
+# converter as quebras de linha dela, senão os bytes mudam conforme a configuração de cada computador e o Premiere
+# recusa a extensão. Os arquivos saem exatamente como foram assinados.
+autocut/assets/premiere_ext/** -text

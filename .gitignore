@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# builds (o instalador vai nas Releases do GitHub, não no código)
+dist/
+build/out/
+*.exe
+*.zxp
+payload.zip
+
+# segredos: nunca sobem
+autocut/assets/update_token.txt
+update_token.txt
+*.p12
+*.pfx
+cert_password*.txt
+.env*

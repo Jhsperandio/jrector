@@ -1,0 +1,370 @@
+"""Jrector: Autocut, Downloader, Finder e CapMarker numa janela só, com abas, rodando em segundo plano nos ícones ocultos."""
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox
+
+from . import finder, paths, tray
+from .capmarker import CapMarker
+from .ramp import Ramp
+from .gallery import Gallery
+from .app import (ACCENT, ACCENT_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, App, RoundFrame,
+                  TkinterDnD, make_button)
+from .downloader import Downloader, ProgressBar
+from .version import VERSION
+
+STATE_FILE = os.path.join(paths.DATA_DIR, "jrector.json")
+TABS = (("cut", "✂  Autocut"), ("download", "↓  Downloader"), ("effects", "✦  Finder"), ("chapters", "⚑  CapMarker"), ("ramp", "∿  SpeedRamp"), ("gallery", "▦  Galeria"))
+CLOSE_HOVER = "#c42b1c"
+
+user32 = ctypes.windll.user32
+GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
+SW_MINIMIZE, SW_RESTORE = 6, 9
+
+
+def load_state():
+    try:
+        with open(STATE_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(data):
+    try:
+        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+    except OSError:
+        pass
+
+
+class Jrector:
+    def __init__(self, root, background=False):
+        self.root = root
+        self.state = load_state()
+        root.title("Jrector")
+        root.configure(bg=BG)
+        try:
+            root.iconbitmap(default=os.path.join(ASSETS, "icon.ico"))
+        except tk.TclError:
+            pass
+        h = min(1010, root.winfo_screenheight() - 80)
+        root.geometry(f"720x{h}+40+10")
+        root.minsize(680, 720)
+
+        # barra de título própria: arrasta pela faixa de cima; só minimizar e fechar
+        root.configure(highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
+        title = tk.Frame(root, bg=BG, height=30)
+        title.pack(fill="x")
+        for text, cmd, hover in (("✕", self.hide, CLOSE_HOVER), ("—", self.minimize, CARD)):
+            b = tk.Label(title, text=text, bg=BG, fg=MUTED, font=(FONT, 10), width=5, cursor="hand2")
+            b.pack(side="right", fill="y")
+            b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white"))
+            b.bind("<Leave>", lambda e, w=b: w.config(bg=BG, fg=MUTED))
+            b.bind("<ButtonRelease-1>", lambda e, c=cmd: c())
+        credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg="#5c6270", font=(FONT, 8))
+        credit.pack(side="left", padx=12)
+        top = tk.Frame(root, bg=BG)
+        top.pack(fill="x", padx=16, pady=(0, 0))
+        drag = [title, top, credit]
+        try:
+            self.logo = tk.PhotoImage(file=os.path.join(ASSETS, "logo_40.png"))
+            drag.append(tk.Label(top, image=self.logo, bg=BG))
+            drag[-1].pack(side="left", padx=(0, 8))
+        except tk.TclError:
+            pass
+        drag.append(tk.Label(top, text="Jrector", bg=BG, fg=TEXT, font=(FONT, 18, "bold")))
+        drag[-1].pack(side="left")
+        for w in drag:
+            w.bind("<ButtonPress-1>", self._drag_start)
+            w.bind("<B1-Motion>", self._drag_move)
+        bar = RoundFrame(top, CARD, radius=14, padx=3, pady=3)
+        bar.pack(side="left", fill="x", expand=True, padx=(16, 0))
+        self.tab_buttons, self.pages = {}, {}
+        for col, (key, label) in enumerate(TABS):
+            bar.inner.columnconfigure(col, weight=1, uniform="tab")
+            b = make_button(bar.inner, label, lambda k=key: self.show(k), small=True)
+            b.grid(row=0, column=col, sticky="ew", padx=1)
+            self.tab_buttons[key] = b
+            self.pages[key] = tk.Frame(root, bg=BG)
+
+        # as três funções, cada uma na sua aba
+        self.cut = App(root, parent=self.pages["cut"], host=self)
+        self.download = Downloader(root, parent=self.pages["download"], host=self)
+        self.effects = finder.Finder(root, parent=self.pages["effects"], host=self)
+        self.chapters = CapMarker(root, self.pages["chapters"], self)
+        self.ramp = Ramp(root, self.pages["ramp"], self)
+        self.gallery = Gallery(root, self.pages["gallery"], self)
+        self.effects._rebuild_items()   # presets da Galeria entram no buscador e nos atalhos
+        self._migrate_startup()
+
+        self.current = None
+        self.show(self.state.get("tab", "cut"))
+        root.protocol("WM_DELETE_WINDOW", self.hide)
+        self.tray = tray.Tray(os.path.join(ASSETS, "icon.ico"), f"Jrector {VERSION} · por Jhsperandio",
+                              lambda: root.after(0, self.show_window), [
+            ("Abrir o Jrector", lambda: root.after(0, self.show_window)),
+            None,
+            ("Autocut", lambda: root.after(0, lambda: self.show_window("cut"))),
+            ("Downloader", lambda: root.after(0, lambda: self.show_window("download"))),
+            ("Finder", lambda: root.after(0, lambda: self.show_window("effects"))),
+            ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
+            ("SpeedRamp", lambda: root.after(0, lambda: self.show_window("ramp"))),
+            ("Galeria", lambda: root.after(0, lambda: self.show_window("gallery"))),
+            ("Buscar efeito  (" + self.effects.hotkey_combo["label"] + ")",
+             lambda: root.after(0, self.effects.show_popup)),
+            None,
+            ("Pasta de dados…", lambda: root.after(0, lambda: DataDirDialog(self))),
+            ("Sair do Jrector", lambda: root.after(0, self.quit)),
+        ])
+        self.tray.start()
+        # alça para redimensionar no canto de baixo (a janela não tem mais borda do Windows)
+        grip = tk.Canvas(root, width=14, height=14, bg=BG, highlightthickness=0, cursor="size_nw_se")
+        for i in range(3):
+            grip.create_line(13, 4 + i * 4, 4 + i * 4, 13, fill=BORDER)
+        grip.place(relx=1.0, rely=1.0, anchor="se")
+        grip.bind("<ButtonPress-1>", self._resize_start)
+        grip.bind("<B1-Motion>", self._resize_move)
+        self._borderless(show=not background)
+
+    # ---------- janela sem a barra do Windows ----------
+    def _hwnd(self):
+        return user32.GetParent(self.root.winfo_id())
+
+    def _borderless(self, show=True):
+        """tira a moldura do Windows mas mantém o botão na barra de tarefas e o Alt+Tab"""
+        root = self.root
+        root.overrideredirect(True)
+        root.update_idletasks()
+        hwnd = self._hwnd()
+        style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW)
+        try:   # cantos arredondados do Windows 11
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+        except (AttributeError, OSError):
+            pass
+        root.withdraw()
+        if show:
+            root.after(10, root.deiconify)
+
+    def minimize(self):
+        user32.ShowWindow(self._hwnd(), SW_MINIMIZE)
+
+    def _drag_start(self, e):
+        self._drag = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
+
+    def _drag_move(self, e):
+        dx, dy = self._drag
+        self.root.geometry(f"+{e.x_root - dx}+{max(0, e.y_root - dy)}")
+
+    def _resize_start(self, e):
+        self._resize = (e.x_root, e.y_root, self.root.winfo_width(), self.root.winfo_height())
+
+    def _resize_move(self, e):
+        x, y, w, h = self._resize
+        self.root.geometry(f"{max(680, w + e.x_root - x)}x{max(720, h + e.y_root - y)}")
+
+    def show(self, key):
+        if key not in self.pages:
+            key = "cut"
+        if key == self.current:
+            return
+        for k, page in self.pages.items():
+            page.pack_forget()
+            active = k == key
+            self.tab_buttons[k].set_colors(ACCENT if active else CARD, "white" if active else MUTED,
+                                           hover=ACCENT_HOVER if active else BORDER)
+        self.pages[key].pack(fill="both", expand=True)
+        self.current = key
+        self.state["tab"] = key
+
+    def show_window(self, tab=None):
+        if tab:
+            self.show(tab)
+        self.root.deiconify()
+        user32.ShowWindow(self._hwnd(), SW_RESTORE)   # também volta se estava minimizada
+        self.root.lift()
+        self.root.focus_force()
+
+    def hide(self):
+        """o X só esconde: o Jrector continua nos ícones ocultos (atalhos de efeito e downloads seguem rodando)"""
+        self.root.withdraw()
+        save_state(self.state)
+        if not self.state.get("tray_hint"):
+            self.state["tray_hint"] = True
+            save_state(self.state)
+            self.tray.notify("O Jrector continua aberto",
+                             "Ele fica nos ícones ocultos, perto do relógio. Clique no ícone para voltar ou use "
+                             "o botão direito para sair.")
+
+    def save_all(self):
+        save_state(self.state)
+        for part in (self.cut, self.download, self.chapters, self.ramp, self.gallery):
+            try:
+                part.save_state()
+            except Exception:  # noqa: BLE001 - sair nunca pode travar
+                pass
+
+    def quit(self, save=True):
+        """save=False: o estado já foi salvo (a pasta de dados acabou de mudar e a antiga não existe mais)"""
+        if save:
+            self.save_all()
+        self.effects.link.stop()
+        self.tray.stop()
+        self.root.destroy()
+
+    def _migrate_startup(self):
+        """quem usava 'iniciar com o Windows' no antigo Finder passa a iniciar o Jrector"""
+        if os.path.exists(finder.OLD_STARTUP_LNK):
+            try:
+                os.remove(finder.OLD_STARTUP_LNK)
+            except OSError:
+                return
+            self.effects.startup.set(True)
+            self.effects._toggle_startup()
+
+
+class DataDirDialog:
+    """Troca a pasta de dados: copia tudo para a nova, apaga a antiga e abre o Jrector de novo já usando ela."""
+
+    def __init__(self, app):
+        self.app = app
+        root = app.root
+        self.win = w = tk.Toplevel(root)
+        w.title("Pasta de dados do Jrector")
+        w.configure(bg=BG)
+        w.resizable(False, False)
+        w.attributes("-topmost", True)
+        f = tk.Frame(w, bg=BG)
+        f.pack(fill="both", expand=True, padx=22, pady=18)
+        tk.Frame(f, bg=BG, width=440, height=0).pack()
+        tk.Label(f, text="Pasta de dados", bg=BG, fg=TEXT, font=(FONT, 14, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text="Configurações das abas, modelos de transcrição e cache de prévias da Galeria. "
+                         "Os arquivos vão junto para a pasta nova e o Jrector reinicia.",
+                 bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=440).pack(fill="x", pady=(2, 0))
+        self.new = tk.StringVar(value=paths.DATA_DIR)
+        row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(12, 0))
+        box = RoundFrame(row, FIELD, radius=10, padx=8, pady=4, outline=BORDER)
+        box.pack(side="left", fill="x", expand=True)
+        tk.Label(box.inner, textvariable=self.new, bg=FIELD, fg=TEXT, font=(FONT, 9), anchor="w").pack(fill="x", pady=2)
+        self.btn_pick = make_button(row, "Procurar…", self.pick, small=True)
+        self.btn_pick.pack(side="left", padx=(6, 0))
+        self.bar = ProgressBar(f, BG)
+        self.status = tk.Label(f, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.row = row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(16, 0))
+        self.btn = make_button(row, "Mover e reiniciar", self.start, primary=True)
+        self.btn.pack(side="right")
+        self.btn_cancel = make_button(row, "Cancelar", w.destroy)
+        self.btn_cancel.pack(side="right", padx=8)
+        w.update_idletasks()
+        if root.winfo_viewable():
+            x = root.winfo_x() + (root.winfo_width() - w.winfo_reqwidth()) // 2
+            y = root.winfo_y() + 120
+        else:
+            x = (w.winfo_screenwidth() - w.winfo_reqwidth()) // 2
+            y = (w.winfo_screenheight() - w.winfo_reqheight()) // 3
+        w.geometry(f"+{max(0, x)}+{max(0, y)}")
+        w.focus_force()
+
+    def pick(self):
+        d = filedialog.askdirectory(title="Pasta de dados", initialdir=os.path.dirname(self.new.get()), parent=self.win)
+        if d:
+            self.new.set(paths.suggest(d))
+
+    def start(self):
+        new = self.new.get()
+        if paths.same(new, paths.DATA_DIR):
+            self.win.destroy()
+            return
+        why = paths.problem(new, paths.DATA_DIR, os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else "")
+        if why:
+            messagebox.showwarning("Jrector", why, parent=self.win)
+            return
+        for b in (self.btn, self.btn_cancel, self.btn_pick):
+            b.set_enabled(False)
+        self.win.protocol("WM_DELETE_WINDOW", lambda: None)   # no meio da cópia não fecha
+        self.bar.pack(fill="x", pady=(14, 4), before=self.row)
+        self.status.pack(fill="x", before=self.row)
+        self.status.config(text="Copiando…")
+        self.app.save_all()   # o que está na tela vai junto
+
+        def ui(fn):
+            self.app.root.after(0, fn)
+
+        def work():
+            try:
+                paths.move(paths.DATA_DIR, new, progress=lambda v: ui(lambda: self._progress(v)))
+            except Exception as e:  # noqa: BLE001
+                msg = str(e)
+                ui(lambda: self._failed(msg))
+                return
+            ui(self._done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _progress(self, v):
+        self.bar.set(v)
+        self.status.config(text=f"Copiando… {v * 100:.0f}%")
+
+    def _failed(self, msg):
+        for b in (self.btn, self.btn_cancel, self.btn_pick):
+            b.set_enabled(True)
+        self.win.protocol("WM_DELETE_WINDOW", self.win.destroy)
+        self.status.config(text="Não deu para mover: " + msg + " (a pasta atual continua valendo)")
+
+    def _done(self):
+        self.status.config(text="Pronto. Abrindo o Jrector de novo…")
+        self.app.root.update()
+        restart()
+        self.app.quit(save=False)
+
+
+def restart():
+    """Abre outra cópia do Jrector que espera esta fechar (senão ela só acordaria esta, que está saindo)."""
+    cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
+    subprocess.Popen(cmd + ["--after", str(os.getpid())], close_fds=True,
+                     creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+
+
+def _wait_exit(pid, timeout_ms=20000):
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x00100000, False, pid)   # SYNCHRONIZE
+    if h:
+        k32.WaitForSingleObject(h, timeout_ms)
+        k32.CloseHandle(h)
+
+
+def main():
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
+    if "--after" in sys.argv:   # reinício: espera a cópia anterior fechar
+        try:
+            _wait_exit(int(sys.argv[sys.argv.index("--after") + 1]))
+        except (IndexError, ValueError):
+            pass
+    if tray.already_running():
+        return   # a cópia aberta recebeu o aviso e aparece sozinha
+    root = tk.Tk()
+    root.dnd_ok = False
+    if TkinterDnD:
+        try:
+            TkinterDnD.require(root)
+            root.dnd_ok = True
+        except (RuntimeError, tk.TclError):
+            pass
+    Jrector(root, background="--background" in sys.argv)
+    root.mainloop()
+    os._exit(0)   # tudo já foi salvo em quit(); conexões presas não podem segurar o processo aberto
+
+
+if __name__ == "__main__":
+    main()

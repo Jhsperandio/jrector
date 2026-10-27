@@ -1,0 +1,13 @@
+# Python 3.13 (Windows). Versões usadas no build publicado.
+# Não volte para o 3.12: a API de scripts do DaVinci Resolve 20.3 (fusionscript.dll) derruba o Python 3.12.
+av==19.0.2
+ctranslate2==4.8.3
+faster-whisper==1.2.1
+numpy==2.5.4
+pillow==13.0.0
+tkinterdnd2==0.6.4
+yt-dlp==2026.10.21
+yt-dlp-ejs==0.8.0
+
+# só para gerar o Jrector.exe e o instalador
+pyinstaller==6.22.3
