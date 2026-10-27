@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from . import chapters, engine, failures, link, repeats
-from .app import (ACCENT, ACCENT_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
+from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
                   RoundFrame, Slider, ThinScrollbar, Tooltip, info_icon, make_button)
 from .downloader import ProgressBar
 
@@ -179,8 +179,8 @@ class CapMarker:
         self.quality = key
         for k, b in self.q_buttons.items():
             active = k == key
-            b.set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                         hover=ACCENT_HOVER if active else BORDER)
+            b.set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                         hover=TAB_ON_HOVER if active else BORDER)
 
     def _set_color(self, idx):
         changed = idx != self.color
@@ -201,7 +201,7 @@ class CapMarker:
 
     def _dot(self, on):
         self.dot.delete("all")
-        fill = "#3fae6f" if on else "#4a505d"
+        fill = "#3fae6f" if on else "#444444"
         self.dot.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     @staticmethod
@@ -392,7 +392,7 @@ class CapMarker:
             child.destroy()
         if not self.result:
             self.count_label.config(text="")
-            tk.Label(self.list, text="Nenhuma análise ainda.", bg=PANEL, fg="#6b7280", font=(FONT, 10),
+            tk.Label(self.list, text="Nenhuma análise ainda.", bg=PANEL, fg="#6a6a6a", font=(FONT, 10),
                      anchor="w").pack(fill="x", padx=8, pady=6)
             return
         found = [c for c in self.result if c.found]

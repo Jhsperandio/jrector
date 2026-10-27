@@ -26,21 +26,23 @@ MEDIA_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".avi", ".m4v", ".wav", ".mp3", ".
 MEDIA_TYPES = [("Mídia", "*.mp4 *.mov *.mkv *.mxf *.avi *.m4v *.wav *.mp3 *.m4a *.aac *.flac"), ("Todos", "*.*")]
 
 # ---------- tema ----------
-BG = "#121419"
-PANEL = "#181b21"
-CARD = "#232833"
-FIELD = "#1b2029"
-BORDER = "#2f3542"
-TEXT = "#ecedf0"
-MUTED = "#8e95a3"
-ACCENT = "#ee5a24"
-ACCENT_HOVER = "#ff6d36"
-WAVE = "#e9e9ee"
-CUT_BG, CUT_FG = "#3d1719", "#d2463d"
-MARGIN_BG, MARGIN_FG = "#11301f", "#3fae6f"
-MIN_LINE, MAX_LINE = "#ff3b30", "#f5a524"
-OVERVIEW_BG, OVERVIEW_WAVE = "#3a2620", "#f6c9b4"
-VIEWPORT = "#38d6d0"
+# cinzas neutros e escuros (como os painéis do Premiere); a cor de destaque só nos botões principais e controles
+BG = "#0e0e0e"
+PANEL = "#151515"
+CARD = "#1c1c1c"
+FIELD = "#111111"
+BORDER = "#2a2a2a"
+TEXT = "#d4d4d4"
+MUTED = "#7c7c7c"
+ACCENT = "#1473e6"
+ACCENT_HOVER = "#2680eb"
+TAB_ON, TAB_ON_HOVER = "#2e2e2e", "#363636"   # aba / opção selecionada
+WAVE = "#cfcfcf"
+CUT_BG, CUT_FG = "#2e1515", "#c8463f"
+MARGIN_BG, MARGIN_FG = "#112619", "#3fae6f"
+MIN_LINE, MAX_LINE = "#e5483f", "#e0a03a"
+OVERVIEW_BG, OVERVIEW_WAVE = "#181818", "#8f8f8f"
+VIEWPORT = "#5a9cf0"
 VIDEO_CLIP, AUDIO_CLIP = "#3f6f9f", "#3e8a5c"
 REPEAT_BG, REPEAT_FG = "#2a1d4a", "#9b7bff"
 FAIL_BG, FAIL_FG = "#3a1630", "#ff5ca8"
@@ -175,13 +177,13 @@ class Animator:
 
 class RoundButton(tk.Canvas):
     def __init__(self, parent, text, command, primary=False, small=False):
-        self.font = (FONT, 9 if small else (12 if primary else 10), "bold")
+        self.font = (FONT, 9 if small else (11 if primary else 10), "bold" if primary else "normal")
         f = tkfont.Font(root=parent, font=self.font)
-        padx, pady = (12, 5) if small else ((18, 13) if primary else (16, 7))
+        padx, pady = (10, 4) if small else ((18, 11) if primary else (14, 6))
         w, h = f.measure(text) + 2 * padx, f.metrics("linespace") + 2 * pady
         super().__init__(parent, width=w, height=h, bg=parent.cget("bg"), highlightthickness=0, cursor="hand2")
         self.text, self.command = text, command
-        self.radius = h / 2 if small else (12 if primary else 10)
+        self.radius = 4 if small else (6 if primary else 5)
         self.base, self.hover_color = (ACCENT, ACCENT_HOVER) if primary else (CARD, BORDER)
         self.fg = "white" if primary else TEXT
         self.enabled, self.hovering = True, False
@@ -241,7 +243,7 @@ class RoundButton(tk.Canvas):
         if w < 4:
             w, h = int(self.cget("width")), int(self.cget("height"))
         fill = self.color if self.enabled else _mix(self.base, BG, 0.55)
-        fg = self.fg if self.enabled else "#6b7080"
+        fg = self.fg if self.enabled else "#5e5e5e"
         round_rect(self, 1, 1, w - 1, h - 1, self.radius, fill=fill, outline=fill)
         self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=self.font)
 
@@ -255,7 +257,7 @@ class RoundFrame(tk.Canvas):
 
     def __init__(self, parent, fill, radius=14, padx=12, pady=10, outline=None, fill_x=True, stretch=False):
         super().__init__(parent, bg=parent.cget("bg"), highlightthickness=0, width=1, height=1)
-        self.fill, self.radius, self.padx, self.pady = fill, radius, padx, pady
+        self.fill, self.radius, self.padx, self.pady = fill, min(radius, 6), padx, pady   # cantos discretos
         self.outline, self.fill_x, self.stretch = outline, fill_x, stretch
         self.inner = tk.Frame(self, bg=fill)
         self._win = self.create_window(padx, pady, window=self.inner, anchor="nw")
@@ -312,26 +314,26 @@ class Toggle(tk.Canvas):
 
     def draw(self):
         self.delete("all")
-        fill = _mix("#3a404d", ACCENT, self.pos)
-        round_rect(self, 1, 1, 41, 23, 11, fill=fill, outline=fill)
+        fill = _mix("#3a3a3a", ACCENT, self.pos)
+        round_rect(self, 5, 5, 37, 19, 7, fill=fill, outline=fill)   # pílula fina, como a do Lumetri
         x = 12 + self.pos * 18
-        self.create_oval(x - 9, 3, x + 9, 21, fill="white", outline="white")
+        self.create_oval(x - 5, 7, x + 5, 17, fill="#e6e6e6", outline="#e6e6e6")
 
 
 class Slider(tk.Canvas):
-    """Slider desenhado à mão: trilho, parte preenchida e botão branco que cresce ao arrastar."""
+    """Slider compacto (estilo Lumetri): trilho fino, parte preenchida e botão pequeno que cresce ao arrastar."""
 
-    def __init__(self, parent, variable, lo, hi, step, bg, color=ACCENT, height=26):
-        super().__init__(parent, width=120, height=height, bg=bg, highlightthickness=0, cursor="hand2")
+    def __init__(self, parent, variable, lo, hi, step, bg, color=ACCENT, height=16):
+        super().__init__(parent, width=120, height=min(height, 16), bg=bg, highlightthickness=0, cursor="hand2")
         self.var, self.lo, self.hi, self.step, self.color = variable, lo, hi, step, color
-        self.knob = 7.0
+        self.knob = 4.0
         self.anim = Animator(self)
         self.bind("<Configure>", lambda e: self.draw())
         self.bind("<ButtonPress-1>", self._press)
         self.bind("<B1-Motion>", self._set)
-        self.bind("<ButtonRelease-1>", lambda e: self._grow(7.0))
-        self.bind("<Enter>", lambda e: self._grow(8.0))
-        self.bind("<Leave>", lambda e: self._grow(7.0))
+        self.bind("<ButtonRelease-1>", lambda e: self._grow(4.0))
+        self.bind("<Enter>", lambda e: self._grow(5.0))
+        self.bind("<Leave>", lambda e: self._grow(4.0))
         variable.trace_add("write", lambda *_: self.draw())
 
     def _grow(self, size):
@@ -343,7 +345,7 @@ class Slider(tk.Canvas):
         self.anim.run(step, 100)
 
     def _press(self, event):
-        self._grow(9.5)
+        self._grow(6.0)
         self._set(event)
 
     def _value(self):
@@ -370,16 +372,16 @@ class Slider(tk.Canvas):
         cy = h / 2
         frac = (min(self.hi, max(self.lo, self._value())) - self.lo) / (self.hi - self.lo)
         x = 11 + frac * (w - 22)
-        self.create_line(11, cy, w - 11, cy, fill=BORDER, width=6, capstyle="round")
-        self.create_line(11, cy, x, cy, fill=self.color, width=6, capstyle="round")
+        self.create_line(11, cy, w - 11, cy, fill="#3a3a3a", width=2, capstyle="round")
+        self.create_line(11, cy, x, cy, fill=self.color, width=2, capstyle="round")
         k = self.knob
-        self.create_oval(x - k, cy - k, x + k, cy + k, fill="white", outline=self.color, width=2)
+        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#d9d9d9", outline="#d9d9d9")
 
 
 def draw_crossfade(c, x1, x2, y1, y2, color, label=None):
     """Bloco de transição no estilo do DaVinci: fade-out do clipe A cruzando com o fade-in do B."""
     edge = _mix(color, "#ffffff", 0.45)
-    round_rect(c, x1, y1, x2, y2, 4, fill="#161a21", outline=edge)
+    round_rect(c, x1, y1, x2, y2, 4, fill="#141414", outline=edge)
     top, bot = y1 + 3, y2 - 3
     out_pts, in_pts = [], []
     for i in range(13):
@@ -545,7 +547,7 @@ class App:
         for name, bg in (("Dark.TRadiobutton", PANEL), ("Footer.TRadiobutton", BG)):
             s.map(name, background=[("active", bg)],
                   indicatorbackground=[("selected", "white"), ("active", CARD)],
-                  foreground=[("disabled", "#5c6170")])
+                  foreground=[("disabled", "#5a5a5a")])
         s.configure("Dark.TRadiobutton", upperbordercolor=MUTED, lowerbordercolor=MUTED)
         s.configure("Accent.Horizontal.TProgressbar", background=ACCENT, troughcolor=BG,
                     bordercolor=BG, lightcolor=ACCENT, darkcolor=ACCENT, thickness=3)
@@ -695,8 +697,8 @@ class App:
         for k, frame in self.tabs.items():
             frame.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                                           hover=ACCENT_HOVER if active else BORDER)
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                                           hover=TAB_ON_HOVER if active else BORDER)
         self.tabs[key].pack(fill="both", expand=True, padx=16, pady=12)
         self.settings.yview_moveto(0)
 
@@ -1261,7 +1263,7 @@ class App:
         current = tuple(self.ms[k].get().strip() for k in TIME_FIELDS)
         for name, b in self.preset_buttons.items():
             active = current == tuple(str(v) for v in PRESETS[name])
-            b.set_colors(ACCENT if active else CARD, "white" if active else TEXT)
+            b.set_colors(TAB_ON if active else CARD, "white" if active else TEXT)
 
     def tools(self):
         d = self.ffmpeg_dir.get().strip()
@@ -1325,7 +1327,7 @@ class App:
     def _draw_link_dot(self, on, color=None):
         c = self.link_dot
         c.delete("all")
-        fill = color or ("#3fae6f" if on else "#4a505d")
+        fill = color or ("#3fae6f" if on else "#444444")
         c.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     def _start_link(self):
@@ -1574,8 +1576,8 @@ class App:
     def _highlight_play_mode(self):
         for value, b in self.play_buttons.items():
             active = value == self.play_mode.get()
-            b.set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                         hover=ACCENT_HOVER if active else BORDER)
+            b.set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                         hover=TAB_ON_HOVER if active else BORDER)
 
     def set_play_mode(self, value):
         self.play_mode.set(value)
@@ -2150,7 +2152,7 @@ class App:
             db = max(DB_BOTTOM, min(DB_TOP, db))
             return top + (DB_TOP - db) / (DB_TOP - DB_BOTTOM) * (bottom - top)
 
-        c.create_rectangle(GUTTER, top, w, bottom, fill="#1d212b", width=0)
+        c.create_rectangle(GUTTER, top, w, bottom, fill="#191919", width=0)
         for db in range(0, -81, -20):
             y = y_of(db)
             c.create_text(GUTTER - 6, y, text=f"{db}dB", anchor="e", fill=TEXT, font=(FONT, 8, "bold"))
@@ -2225,7 +2227,7 @@ class App:
         ow, oh = max(10, ov.winfo_width()), max(10, ov.winfo_height())
         osx = ow / total
         for s, e in self.cuts:
-            ov.create_rectangle(s * osx, 0, e * osx, oh, fill="#2a1a16", width=0)
+            ov.create_rectangle(s * osx, 0, e * osx, oh, fill="#1f1817", width=0)
         cache_key = (id(self.levels), ow, oh)
         if not self._overview_cache or self._overview_cache[0] != cache_key:
             lines = []
@@ -2240,7 +2242,7 @@ class App:
             ov.create_rectangle(0, 0, t0 * osx, oh, fill=BG, stipple="gray50", width=0)
             ov.create_rectangle(t1 * osx, 0, ow, oh, fill=BG, stipple="gray50", width=0)
             round_rect(ov, max(2, t0 * osx), 2, min(ow - 2, t1 * osx), oh - 2, 6, outline=VIEWPORT, fill="", width=2)
-        self._round(ov, ow, oh, ACCENT, radius=10)
+        self._round(ov, ow, oh, BORDER, radius=6)
 
         self.draw_result()
         self._draw_playhead()
@@ -2270,7 +2272,7 @@ class App:
             ms = max(0.0, float(self.xfade_ms.get().replace(",", ".")))
         except ValueError:
             ms = 0.0
-        c.create_rectangle(0, 0, w, h, fill="#12151b", width=0)
+        c.create_rectangle(0, 0, w, h, fill="#101010", width=0)
         x0, x1 = 10, w - 10
         scale = (x1 - x0) / 2.0               # 2 segundos de timeline
         cut = x0 + scale * 1.0
@@ -2297,7 +2299,7 @@ class App:
         c.create_line(cut, top - 2, cut, h - 4, fill="#ff3b30", width=2)
         c.create_polygon(cut - 4, top - 6, cut + 4, top - 6, cut, top - 1, fill="#ff3b30", outline="#ff3b30")
         c.create_text(w / 2, 9, text=label, fill=TEXT, font=(FONT, 8, "bold"))
-        self._round(c, w, h, ACCENT, radius=10)
+        self._round(c, w, h, BORDER, radius=6)
 
     def draw_result(self):
         """Prévia da timeline final no estilo do DaVinci: clipes como blocos arredondados."""

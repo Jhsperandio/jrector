@@ -22,7 +22,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from . import preview, zoompreset
-from .app import (ACCENT, ACCENT_HOVER, BG, BORDER, CARD, CONFIG_DIR, FIELD, FONT, MARGIN_FG, MUTED, PANEL, TEXT,
+from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FIELD, FONT, MARGIN_FG, MUTED, PANEL, TEXT,
                   RoundFrame, Slider, ThinScrollbar, Toggle, info_icon, make_button)
 
 LIB_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Jrector", "Galeria")
@@ -288,7 +288,7 @@ class Gallery:
             n = sum(1 for i in self.items if c in ("Todas", i["category"]))
             b = make_button(self.cats, f"{c} {n}" if n else c, lambda c=c: self._set_category(c), small=True)
             on = c == self.category
-            b.set_colors(ACCENT if on else CARD, "white" if on else MUTED, hover=ACCENT_HOVER if on else BORDER)
+            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
             b.pack(side="left", padx=(0, 4), pady=2)
         for child in self.grid.winfo_children():
             child.destroy()
@@ -308,7 +308,7 @@ class Gallery:
                        "zoom/transição numa sequência e clique em “+ Salvar sequência”.")
             else:
                 msg = "Nada encontrado."
-            tk.Label(self.grid, text=msg, bg=PANEL, fg="#6b7280", font=(FONT, 10), wraplength=520,
+            tk.Label(self.grid, text=msg, bg=PANEL, fg="#6a6a6a", font=(FONT, 10), wraplength=520,
                      justify="left").pack(anchor="w", padx=10, pady=10)
             return
         bound = self._bound_keys()
@@ -325,7 +325,7 @@ class Gallery:
             self.grid.columnconfigure(n % cols, weight=1, uniform="g")
             stripe = tk.Frame(card, bg=color, height=4)
             stripe.pack(fill="x")
-            thumb = tk.Canvas(card, height=th, bg="#121418", highlightthickness=0)
+            thumb = tk.Canvas(card, height=th, bg="#0b0b0b", highlightthickness=0)
             thumb.pack(fill="x", padx=6, pady=(6, 0))
             thumb.bind("<Configure>", lambda e, c=thumb, it=it: self._draw_thumb(c, it))
             if it["key"] == (self.selected or {}).get("key"):
@@ -515,7 +515,7 @@ class Gallery:
         self.where = key if key in dict(WHERE) else "cursor"
         for k, b in self.where_buttons.items():
             on = k == self.where
-            b.set_colors(ACCENT if on else CARD, "white" if on else MUTED, hover=ACCENT_HOVER if on else BORDER)
+            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
         if save:
             self._save_cfg()
 
@@ -990,7 +990,7 @@ class Gallery:
         self.p_render_mg = make_button(self.arow, "Renderizar no Premiere",
                                        lambda: self.render_preview(self.selected), small=True)
         self.p_render_mg.pack(side="left")
-        self.p_view = tk.Canvas(f, height=preview.VH, bg="#121418", highlightthickness=0, cursor="fleur")
+        self.p_view = tk.Canvas(f, height=preview.VH, bg="#0b0b0b", highlightthickness=0, cursor="fleur")
         self.p_view.pack(fill="x", pady=(6, 0))
         # arraste na prévia = posição; roda do mouse = escala
         self.p_view.bind("<Button-1>", self._drag_start)
@@ -1000,7 +1000,7 @@ class Gallery:
             min(400, max(10, float(self.scale.get()) + (5 if e.delta > 0 else -5)))))
         # barra de tempo: colchetes azuis = início e fim; laranja = marcador (o ponto que cai no cursor);
         # a linha branca anda durante a prévia
-        self.p_bar = tk.Canvas(f, height=58, bg="#121418", highlightthickness=0, cursor="sb_h_double_arrow")
+        self.p_bar = tk.Canvas(f, height=58, bg="#0b0b0b", highlightthickness=0, cursor="sb_h_double_arrow")
         self.p_bar.pack(fill="x", pady=(4, 0))
         self.p_bar.bind("<Button-1>", self._pick_mark)
         self.p_bar.bind("<B1-Motion>", self._move_mark)

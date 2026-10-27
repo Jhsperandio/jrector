@@ -12,7 +12,7 @@ from . import finder, paths, tray
 from .capmarker import CapMarker
 from .ramp import Ramp
 from .gallery import Gallery
-from .app import (ACCENT, ACCENT_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, App, RoundFrame,
+from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, App, RoundFrame,
                   TkinterDnD, make_button)
 from .downloader import Downloader, ProgressBar
 from .version import VERSION
@@ -67,7 +67,7 @@ class Jrector:
             b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white"))
             b.bind("<Leave>", lambda e, w=b: w.config(bg=BG, fg=MUTED))
             b.bind("<ButtonRelease-1>", lambda e, c=cmd: c())
-        credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg="#5c6270", font=(FONT, 8))
+        credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg="#5a5a5a", font=(FONT, 8))
         credit.pack(side="left", padx=12)
         top = tk.Frame(root, bg=BG)
         top.pack(fill="x", padx=16, pady=(0, 0))
@@ -177,8 +177,8 @@ class Jrector:
         for k, page in self.pages.items():
             page.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                                           hover=ACCENT_HOVER if active else BORDER)
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                                           hover=TAB_ON_HOVER if active else BORDER)
         self.pages[key].pack(fill="both", expand=True)
         self.current = key
         self.state["tab"] = key

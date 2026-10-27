@@ -9,7 +9,7 @@ import urllib.request
 from tkinter import filedialog, messagebox, ttk
 
 from . import engine, link, paths, preview, ytdl
-from .app import (ACCENT, ACCENT_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
+from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
                   MUTED, PANEL, TEXT, RoundFrame, ThinScrollbar, Toggle, Tooltip, TkinterDnD, info_icon, make_button,
                   round_rect)
 
@@ -287,11 +287,11 @@ class Downloader:
         self.t_title = tk.Label(top, text="", bg=PANEL, fg=TEXT, font=(FONT, 10, "bold"), anchor="w")
         self.t_title.pack(side="left", fill="x", expand=True)
         make_button(top, "✕", self.close_trim, small=True).pack(side="right")
-        self.t_view = tk.Canvas(f, height=TRIM_H, bg="#121418", highlightthickness=0)
+        self.t_view = tk.Canvas(f, height=TRIM_H, bg="#0b0b0b", highlightthickness=0)
         self.t_view.pack(fill="x", pady=(6, 0))
         # barra de tempo: colchetes azuis = início e fim do trecho; a linha branca = onde o vídeo está.
         # Clique perto de um colchete para movê-lo; em qualquer outro ponto, o vídeo vai para lá
-        self.t_bar = tk.Canvas(f, height=46, bg="#121418", highlightthickness=0, cursor="sb_h_double_arrow")
+        self.t_bar = tk.Canvas(f, height=46, bg="#0b0b0b", highlightthickness=0, cursor="sb_h_double_arrow")
         self.t_bar.pack(fill="x", pady=(4, 0))
         self.t_bar.bind("<Button-1>", self._trim_press)
         self.t_bar.bind("<B1-Motion>", self._trim_drag)
@@ -674,8 +674,8 @@ class Downloader:
         for k, frame in self.tabs.items():
             frame.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                                           hover=ACCENT_HOVER if active else BORDER)
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                                           hover=TAB_ON_HOVER if active else BORDER)
         self.tabs[key].pack(fill="x")
 
     def _quality_changed(self):
@@ -707,7 +707,7 @@ class Downloader:
 
     def _dot(self, on, color=None):
         self.link_dot.delete("all")
-        fill = color or ("#3fae6f" if on else "#4a505d")
+        fill = color or ("#3fae6f" if on else "#444444")
         self.link_dot.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     def _switch_editor(self):
@@ -882,8 +882,8 @@ class Downloader:
         inner = card.inner
         thumb = tk.Canvas(inner, width=THUMB_W, height=THUMB_H, bg=CARD, highlightthickness=0)
         thumb.pack(side="left", anchor="n")
-        round_rect(thumb, 0, 0, THUMB_W, THUMB_H, 8, fill="#14171d", outline="#14171d", tags="ph")
-        thumb.create_text(THUMB_W / 2, THUMB_H / 2, text="▶", fill="#4a505d", font=(FONT, 16), tags="ph")
+        round_rect(thumb, 0, 0, THUMB_W, THUMB_H, 8, fill="#141414", outline="#141414", tags="ph")
+        thumb.create_text(THUMB_W / 2, THUMB_H / 2, text="▶", fill="#444444", font=(FONT, 16), tags="ph")
         body = tk.Frame(inner, bg=CARD)
         body.pack(side="left", fill="x", expand=True, padx=(10, 4))
         title = tk.Label(body, text=item.title, bg=CARD, fg=TEXT, font=(FONT, 10, "bold"), anchor="w",

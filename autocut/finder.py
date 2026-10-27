@@ -11,7 +11,7 @@ from ctypes import wintypes
 from tkinter import messagebox
 
 from . import keybinds, link, paths, presets
-from .app import (ACCENT, ACCENT_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED,
+from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED,
                   PANEL, TEXT, RoundFrame, Toggle, make_button)
 
 CACHE_FILE = os.path.join(paths.DATA_DIR, "finder.json")
@@ -299,8 +299,8 @@ class Finder:
         current = self.cache.get("size", "medium")
         for k, b in self.size_buttons.items():
             active = k == current
-            b.set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                         hover=ACCENT_HOVER if active else BORDER)
+            b.set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                         hover=TAB_ON_HOVER if active else BORDER)
 
     def set_popup_size(self, key):
         """troca o tamanho e mostra o buscador já no tamanho novo"""
@@ -318,8 +318,8 @@ class Finder:
         for k, page in self.pages.items():
             page.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(ACCENT if active else CARD, "white" if active else MUTED,
-                                           hover=ACCENT_HOVER if active else BORDER)
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+                                           hover=TAB_ON_HOVER if active else BORDER)
         self.pages[key].pack(fill="both", expand=True)
         self.cache["page"] = key
 
@@ -349,7 +349,7 @@ class Finder:
         binds = self.cache["bindings"]
         if not binds:
             tk.Label(self.bind_list, text="Nenhum atalho ainda. Ex.: F3 → Desfoque gaussiano.", bg=PANEL,
-                     fg="#6b7280", font=(FONT, 10), anchor="w").pack(fill="x", pady=4)
+                     fg="#6a6a6a", font=(FONT, 10), anchor="w").pack(fill="x", pady=4)
             return
         kinds = {"video": "efeito de vídeo", "audio": "efeito de áudio", "vtrans": "transição de vídeo",
                  "atrans": "transição de áudio", "preset": "preset", "dvfx": "efeito no DaVinci",
@@ -461,7 +461,7 @@ class Finder:
 
     def _dot(self, on):
         self.dot.delete("all")
-        fill = "#3fae6f" if on else "#4a505d"
+        fill = "#3fae6f" if on else "#444444"
         self.dot.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     def _hotkey_status(self, ok):
@@ -698,22 +698,22 @@ class Finder:
         pop.configure(bg=KEY_COLOR)
         pop.attributes("-transparentcolor", KEY_COLOR)
         self.pop = pop
-        frame = RoundFrame(pop, "#101216", radius=16, padx=6, pady=6, outline="#3a3f4b")
+        frame = RoundFrame(pop, "#101010", radius=16, padx=6, pady=6, outline="#333333")
         frame.pack(fill="both", expand=True)
         self.pop_frame = frame
         frame.config(width=WIDTH)        # largura fixa; a altura acompanha os resultados
         f = frame.inner
         self.query = tk.StringVar()
-        top = tk.Frame(f, bg="#101216")
+        top = tk.Frame(f, bg="#101010")
         top.pack(fill="x", padx=18, pady=(12, 8))
-        self.entry = tk.Entry(top, textvariable=self.query, bg="#101216", fg="white", insertbackground="white",
+        self.entry = tk.Entry(top, textvariable=self.query, bg="#101010", fg="white", insertbackground="white",
                               relief="flat", font=(FONT, fs(22)), highlightthickness=0)
         self.entry.pack(fill="x")
-        tk.Frame(f, bg="#2a2f3a", height=1).pack(fill="x")
-        self.list = tk.Canvas(f, bg="#101216", highlightthickness=0, width=LIST_W,
+        tk.Frame(f, bg="#262626", height=1).pack(fill="x")
+        self.list = tk.Canvas(f, bg="#101010", highlightthickness=0, width=LIST_W,
                               height=ROW_H * VISIBLE_ROWS)
         self.list.pack(fill="both")
-        self.hint = tk.Label(f, text="↑ ↓ escolher · Enter aplicar · Esc fechar", bg="#101216", fg="#5c6270",
+        self.hint = tk.Label(f, text="↑ ↓ escolher · Enter aplicar · Esc fechar", bg="#101010", fg="#5a5a5a",
                              font=(FONT, fs(8)), anchor="e")
         self.hint.pack(fill="x", padx=14, pady=(2, 8))
         self.query.trace_add("write", lambda *_: self._search())
@@ -812,7 +812,7 @@ class Finder:
             msg = ("Digite o nome de um efeito, transição ou preset" if not self.query.get().strip()
                    else "Nada encontrado")
             c.config(height=ROW_H)
-            c.create_text(18, ROW_H / 2, text=msg, anchor="w", fill="#6b7280", font=(FONT, fs(11)))
+            c.create_text(18, ROW_H / 2, text=msg, anchor="w", fill="#6a6a6a", font=(FONT, fs(11)))
             return
         if self.sel < len(layout):   # mantém a linha escolhida visível
             y, h = layout[self.sel]
@@ -825,23 +825,23 @@ class Finder:
             if y + h < 0 or y > view_h:
                 continue
             if r[0] == "head":
-                c.create_rectangle(0, y, LIST_W, y + h, fill="#1a1d24", width=0)
-                c.create_text(18, y + h / 2, text=r[1], anchor="w", fill="#8e95a3", font=(FONT, fs(8), "bold"))
+                c.create_rectangle(0, y, LIST_W, y + h, fill="#181818", width=0)
+                c.create_text(18, y + h / 2, text=r[1], anchor="w", fill="#7c7c7c", font=(FONT, fs(8), "bold"))
                 continue
             item = r[1]
             if i == self.sel:
-                c.create_rectangle(0, y, LIST_W, y + h, fill="#2c313c", width=0)
+                c.create_rectangle(0, y, LIST_W, y + h, fill="#2a2a2a", width=0)
                 c.create_rectangle(0, y, 3, y + h, fill=ACCENT, width=0)
-            color = "white" if i == self.sel else "#d7dae0"
+            color = "white" if i == self.sel else "#d4d4d4"
             if item["sub"]:
                 c.create_text(18, y + h * 0.33, text=item["name"], anchor="w", fill=color, font=(FONT, fs(12)))
                 c.create_text(18, y + h * 0.73, text=item["sub"][:int(80 * WIDTH / 560)], anchor="w",
-                              fill="#7c8391", font=(FONT, fs(8)))
+                              fill="#7a7a7a", font=(FONT, fs(8)))
             else:
                 c.create_text(18, y + h / 2, text=item["name"], anchor="w", fill=color, font=(FONT, fs(13)))
             tag = {"video": "vídeo", "audio": "áudio", "vtrans": "transição", "atrans": "transição",
                    "preset": "preset", "lib": "galeria", **DV_TAGS}[item["kind"]]
-            c.create_text(LIST_W - 16, y + h / 2, text=tag, anchor="e", fill="#5c6270", font=(FONT, fs(8)))
+            c.create_text(LIST_W - 16, y + h / 2, text=tag, anchor="e", fill="#5a5a5a", font=(FONT, fs(8)))
 
     def _move(self, step):
         if not self.rows:
@@ -986,9 +986,9 @@ class Finder:
         tw.attributes("-topmost", True)
         tw.configure(bg=KEY_COLOR)
         tw.attributes("-transparentcolor", KEY_COLOR)
-        box = RoundFrame(tw, "#14171d", radius=14, padx=16, pady=10, outline=color, fill_x=False)
+        box = RoundFrame(tw, "#141414", radius=14, padx=16, pady=10, outline=color, fill_x=False)
         box.pack()
-        tk.Label(box.inner, text=text, bg="#14171d", fg=TEXT, font=(FONT, 10)).pack()
+        tk.Label(box.inner, text=text, bg="#141414", fg=TEXT, font=(FONT, 10)).pack()
         tw.update_idletasks()
         w, h = tw.winfo_reqwidth(), tw.winfo_reqheight()
         tw.geometry(f"+{(tw.winfo_screenwidth() - w) // 2}+{tw.winfo_screenheight() - h - 90}")
