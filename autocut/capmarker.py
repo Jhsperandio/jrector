@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from . import chapters, engine, failures, link, repeats
-from .app import (G, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
+from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
                   RoundFrame, Slider, ThinScrollbar, Tooltip, info_icon, make_button)
 from .downloader import ProgressBar
 
@@ -179,7 +179,7 @@ class CapMarker:
         self.quality = key
         for k, b in self.q_buttons.items():
             active = k == key
-            b.set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            b.set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                          hover=TAB_ON_HOVER if active else BORDER)
 
     def _set_color(self, idx):
@@ -190,7 +190,7 @@ class CapMarker:
         for i, (c, hexc) in self.color_dots.items():
             c.delete("all")
             if i == idx:
-                c.create_oval(1, 1, 17, 17, outline="white", width=2)
+                c.create_oval(1, 1, 17, 17, outline=TEXT, width=2)
             if hexc is None:   # bolinha "variadas": fatias com as cores do ciclo
                 for k, ci in enumerate(CYCLE):
                     ext = 360 / len(CYCLE)

@@ -12,7 +12,7 @@ from . import finder, i18n, paths, settings, tray
 from .capmarker import CapMarker
 from .ramp import Ramp
 from .gallery import Gallery
-from .app import (G, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
+from .app import (G, ON_FG, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
                   THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
 from .downloader import Downloader, ProgressBar
 from .version import VERSION
@@ -67,7 +67,7 @@ class Jrector:
         for text, cmd, hover in (("✕", self.hide, CLOSE_HOVER), ("—", self.minimize, CARD)):
             b = tk.Label(title, text=text, bg=BG, fg=MUTED, font=(FONT, 10), width=5, cursor="hand2")
             b.pack(side="right", fill="y")
-            b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white"))
+            b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white" if h == CLOSE_HOVER else TEXT))
             b.bind("<Leave>", lambda e, w=b: w.config(bg=BG, fg=MUTED))
             b.bind("<ButtonRelease-1>", lambda e, c=cmd: c())
         credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg=G("#5a5a5a"), font=(FONT, 8))
@@ -184,7 +184,7 @@ class Jrector:
         for k, page in self.pages.items():
             page.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                                            hover=TAB_ON_HOVER if active else BORDER)
         self.pages[key].pack(fill="both", expand=True)
         self.current = key
@@ -432,7 +432,7 @@ class SettingsDialog:
     def _refresh(self):
         for (key, value), b in self.buttons.items():
             on = self.data[key] == value
-            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
+            b.set_colors(TAB_ON if on else CARD, ON_FG if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
         self._draw_themes()
         changed = any(self.data[k] != settings.CURRENT[k] for k in settings.DEFAULTS)
         self.note.config(text="Reinicie o Jrector para aplicar as mudanças." if changed else

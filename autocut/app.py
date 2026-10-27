@@ -30,13 +30,29 @@ MEDIA_TYPES = [("Mídia", "*.mp4 *.mov *.mkv *.mxf *.avi *.m4v *.wav *.mp3 *.m4a
 # O tema escolhido nas configurações transforma os cinzas do tema Black (G) e troca a cor de destaque.
 #   black:   cinzas neutros e escuros, como os painéis do Premiere
 #   davinci: cinza médio do DaVinci Resolve, com o laranja dele
-#   glass:   vidro fosco azulado, com a janela levemente transparente
+#   glass:   Liquid Glass (estilo Apple): claro e prateado, cantos em pílula, borda clara de vidro e a janela
+#            levemente transparente; as prévias de vídeo continuam escuras
 THEME_SPEC = {
     "black": {"lift": 0, "gain": 1.0, "tint": None, "accent": ("#1473e6", "#2680eb"), "alpha": 1.0},
     "davinci": {"lift": 18, "gain": 0.93, "tint": None, "accent": ("#e8772e", "#f08a45"), "alpha": 1.0},
-    "glass": {"lift": 24, "gain": 0.9, "tint": ("#8fb4e8", 0.16), "accent": ("#4ea8ff", "#6cb8ff"), "alpha": 0.97},
+    "glass": {"light": True, "tint": ("#dce4f0", 0.3), "accent": ("#0a84ff", "#3d9bff"), "alpha": 0.97,
+              "pill": True, "rim": "#ffffff",
+              # cinzas do Black que têm papel próprio no claro: bordas, aba selecionada, botões dos sliders, vídeo
+              "map": {"#2a2a2a": "#cdd2da", "#2e2e2e": "#ffffff", "#363636": "#f7f9fc", "#3a3a3a": "#c3c9d2",
+                      "#d9d9d9": "#ffffff", "#e6e6e6": "#ffffff", "#ffffff": "#ffffff", "#0b0b0b": "#1f2228",
+                      "#000000": "#1f2228"},
+              "colors": {"cut_bg": "#f5d6d4", "margin_bg": "#d3eedd", "repeat_bg": "#e4dcfa", "fail_bg": "#f8d8e7"}},
 }
 THEME = THEME_SPEC[settings.CURRENT["theme"]]
+
+
+def _light_gray(v):
+    """cinza do Black (escuro) para o claro: fundos viram prata/branco, linhas cinza médio, textos escuros"""
+    if v <= 40:
+        return min(255, round(222 + (v - 14) * 1.2))
+    if v < 100:
+        return round(215 - (v - 40) * 0.8)
+    return max(0, round(250 - v * 1.05))
 
 
 def G(color, spec=None):
@@ -45,9 +61,11 @@ def G(color, spec=None):
     r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
     if not r == g == b:
         return color
-    v = min(255, round(spec["lift"] + r * spec["gain"]))
+    if color.lower() in spec.get("map", {}):
+        return spec["map"][color.lower()]
+    v = _light_gray(r) if spec.get("light") else min(255, round(spec["lift"] + r * spec["gain"]))
     out = f"#{v:02x}{v:02x}{v:02x}"
-    if spec["tint"]:
+    if spec["tint"] and (not spec.get("light") or v > 150):   # no claro, só os fundos ganham o tom frio
         tint, amount = spec["tint"]
         out = "#" + "".join(f"{round(int(out[i:i + 2], 16) * (1 - amount) + int(tint[i:i + 2], 16) * amount):02x}"
                             for i in (1, 3, 5))
@@ -63,15 +81,17 @@ TEXT = G("#d4d4d4")
 MUTED = G("#7c7c7c")
 ACCENT, ACCENT_HOVER = THEME["accent"]
 TAB_ON, TAB_ON_HOVER = G("#2e2e2e"), G("#363636")   # aba / opção selecionada
+ON_FG = TEXT if THEME.get("light") else "white"     # texto da aba selecionada
 WAVE = G("#cfcfcf")
-CUT_BG, CUT_FG = "#2e1515", "#c8463f"
-MARGIN_BG, MARGIN_FG = "#112619", "#3fae6f"
+_C = THEME.get("colors", {})
+CUT_BG, CUT_FG = _C.get("cut_bg", "#2e1515"), "#c8463f"
+MARGIN_BG, MARGIN_FG = _C.get("margin_bg", "#112619"), "#3fae6f"
 MIN_LINE, MAX_LINE = "#e5483f", "#e0a03a"
 OVERVIEW_BG, OVERVIEW_WAVE = G("#181818"), G("#8f8f8f")
 VIEWPORT = "#5a9cf0"
 VIDEO_CLIP, AUDIO_CLIP = "#3f6f9f", "#3e8a5c"
-REPEAT_BG, REPEAT_FG = "#2a1d4a", "#9b7bff"
-FAIL_BG, FAIL_FG = "#3a1630", "#ff5ca8"
+REPEAT_BG, REPEAT_FG = _C.get("repeat_bg", "#2a1d4a"), "#9b7bff"
+FAIL_BG, FAIL_FG = _C.get("fail_bg", "#3a1630"), "#ff5ca8"
 FONT = "Segoe UI"
 MONO = "Consolas"
 
@@ -142,7 +162,7 @@ class Tooltip:
         self.tip = tk.Toplevel(self.widget)
         self.tip.wm_overrideredirect(True)
         self.tip.wm_geometry(f"+{x}+{y}")
-        tk.Label(self.tip, text=self.text, bg=G("#000000"), fg=TEXT, font=(FONT, 9), justify="left",
+        tk.Label(self.tip, text=self.text, bg=G("#000000"), fg="white" if THEME.get("light") else TEXT, font=(FONT, 9), justify="left",
                  wraplength=260, padx=8, pady=6).pack()
 
     def hide(self, _):
@@ -210,7 +230,7 @@ class RoundButton(tk.Canvas):
         w, h = f.measure(text) + 2 * padx, f.metrics("linespace") + 2 * pady
         super().__init__(parent, width=w, height=h, bg=parent.cget("bg"), highlightthickness=0, cursor="hand2")
         self.text, self.command = text, command
-        self.radius = 8 if small else (10 if primary else 9)
+        self.radius = h / 2 if THEME.get("pill") else (8 if small else (10 if primary else 9))
         self.base, self.hover_color = (ACCENT, ACCENT_HOVER) if primary else (CARD, BORDER)
         self.fg = "white" if primary else TEXT
         self.enabled, self.hovering = True, False
@@ -284,7 +304,7 @@ class RoundFrame(tk.Canvas):
 
     def __init__(self, parent, fill, radius=14, padx=12, pady=10, outline=None, fill_x=True, stretch=False):
         super().__init__(parent, bg=parent.cget("bg"), highlightthickness=0, width=1, height=1)
-        self.fill, self.radius, self.padx, self.pady = fill, min(radius, 12), padx, pady   # cantos arredondados, sem exagero
+        self.fill, self.radius, self.padx, self.pady = fill, min(radius, 18 if THEME.get("pill") else 12), padx, pady
         self.outline, self.fill_x, self.stretch = outline, fill_x, stretch
         self.inner = tk.Frame(self, bg=fill)
         self._win = self.create_window(padx, pady, window=self.inner, anchor="nw")
@@ -308,7 +328,7 @@ class RoundFrame(tk.Canvas):
         w, h = self.winfo_width(), self.winfo_height()
         self.delete("bg")
         round_rect(self, 1, 1, w - 1, h - 1, self.radius, fill=self.fill,
-                   outline=self.outline or self.fill, width=1, tags="bg")
+                   outline=self.outline or THEME.get("rim") or self.fill, width=1, tags="bg")
         self.tag_lower("bg")
         if self.fill_x:
             self.itemconfigure(self._win, width=max(1, w - 2 * self.padx))
@@ -724,7 +744,7 @@ class App:
         for k, frame in self.tabs.items():
             frame.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                                            hover=TAB_ON_HOVER if active else BORDER)
         self.tabs[key].pack(fill="both", expand=True, padx=16, pady=12)
         self.settings.yview_moveto(0)
@@ -1302,7 +1322,7 @@ class App:
         current = tuple(self.ms[k].get().strip() for k in TIME_FIELDS)
         for name, b in self.preset_buttons.items():
             active = current == tuple(str(v) for v in PRESETS[name])
-            b.set_colors(TAB_ON if active else CARD, "white" if active else TEXT)
+            b.set_colors(TAB_ON if active else CARD, ON_FG if active else TEXT)
 
     def tools(self):
         d = self.ffmpeg_dir.get().strip()
@@ -1615,7 +1635,7 @@ class App:
     def _highlight_play_mode(self):
         for value, b in self.play_buttons.items():
             active = value == self.play_mode.get()
-            b.set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            b.set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                          hover=TAB_ON_HOVER if active else BORDER)
 
     def set_play_mode(self, value):

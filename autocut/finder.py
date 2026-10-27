@@ -11,7 +11,7 @@ from ctypes import wintypes
 from tkinter import messagebox
 
 from . import keybinds, link, paths, presets
-from .app import (G, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED,
+from .app import (G, ON_FG, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED,
                   PANEL, TEXT, RoundFrame, Toggle, make_button)
 
 CACHE_FILE = os.path.join(paths.DATA_DIR, "finder.json")
@@ -299,7 +299,7 @@ class Finder:
         current = self.cache.get("size", "medium")
         for k, b in self.size_buttons.items():
             active = k == current
-            b.set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            b.set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                          hover=TAB_ON_HOVER if active else BORDER)
 
     def set_popup_size(self, key):
@@ -318,7 +318,7 @@ class Finder:
         for k, page in self.pages.items():
             page.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                                            hover=TAB_ON_HOVER if active else BORDER)
         self.pages[key].pack(fill="both", expand=True)
         self.cache["page"] = key
@@ -706,7 +706,7 @@ class Finder:
         self.query = tk.StringVar()
         top = tk.Frame(f, bg=G("#101010"))
         top.pack(fill="x", padx=18, pady=(12, 8))
-        self.entry = tk.Entry(top, textvariable=self.query, bg=G("#101010"), fg="white", insertbackground="white",
+        self.entry = tk.Entry(top, textvariable=self.query, bg=G("#101010"), fg=TEXT, insertbackground=TEXT,
                               relief="flat", font=(FONT, fs(22)), highlightthickness=0)
         self.entry.pack(fill="x")
         tk.Frame(f, bg=G("#262626"), height=1).pack(fill="x")
@@ -832,7 +832,7 @@ class Finder:
             if i == self.sel:
                 c.create_rectangle(0, y, LIST_W, y + h, fill=G("#2a2a2a"), width=0)
                 c.create_rectangle(0, y, 3, y + h, fill=ACCENT, width=0)
-            color = "white" if i == self.sel else G("#d4d4d4")
+            color = ON_FG if i == self.sel else G("#d4d4d4")
             if item["sub"]:
                 c.create_text(18, y + h * 0.33, text=item["name"], anchor="w", fill=color, font=(FONT, fs(12)))
                 c.create_text(18, y + h * 0.73, text=item["sub"][:int(80 * WIDTH / 560)], anchor="w",

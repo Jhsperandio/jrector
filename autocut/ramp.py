@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import simpledialog
 
 from . import curves
-from .app import (G, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FONT, MUTED, PANEL, TEXT, RoundFrame, Slider,
+from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FONT, MUTED, PANEL, TEXT, RoundFrame, Slider,
                   Tooltip, info_icon, make_button)
 
 STATE_FILE = os.path.join(CONFIG_DIR, "ramp.json")
@@ -213,7 +213,7 @@ class Ramp:
         m = self.curve.mode
         for k, b in self.mode_buttons.items():
             on = k == m
-            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
+            b.set_colors(TAB_ON if on else CARD, ON_FG if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
         if m == "bezier":
             self.dir_seg.pack_forget()
         else:

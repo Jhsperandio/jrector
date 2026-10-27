@@ -9,7 +9,7 @@ import urllib.request
 from tkinter import filedialog, messagebox, ttk
 
 from . import engine, link, paths, preview, ytdl
-from .app import (G, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
+from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
                   MUTED, PANEL, TEXT, RoundFrame, ThinScrollbar, Toggle, Tooltip, TkinterDnD, info_icon, make_button,
                   round_rect)
 
@@ -674,7 +674,7 @@ class Downloader:
         for k, frame in self.tabs.items():
             frame.pack_forget()
             active = k == key
-            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, "white" if active else MUTED,
+            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
                                            hover=TAB_ON_HOVER if active else BORDER)
         self.tabs[key].pack(fill="x")
 

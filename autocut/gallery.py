@@ -22,7 +22,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from . import preview, zoompreset
-from .app import (G, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FIELD, FONT, MARGIN_FG, MUTED, PANEL, TEXT,
+from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FIELD, FONT, MARGIN_FG, MUTED, PANEL, TEXT,
                   RoundFrame, Slider, ThinScrollbar, Toggle, info_icon, make_button)
 
 LIB_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Jrector", "Galeria")
@@ -288,7 +288,7 @@ class Gallery:
             n = sum(1 for i in self.items if c in ("Todas", i["category"]))
             b = make_button(self.cats, f"{c} {n}" if n else c, lambda c=c: self._set_category(c), small=True)
             on = c == self.category
-            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
+            b.set_colors(TAB_ON if on else CARD, ON_FG if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
             b.pack(side="left", padx=(0, 4), pady=2)
         for child in self.grid.winfo_children():
             child.destroy()
@@ -515,7 +515,7 @@ class Gallery:
         self.where = key if key in dict(WHERE) else "cursor"
         for k, b in self.where_buttons.items():
             on = k == self.where
-            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
+            b.set_colors(TAB_ON if on else CARD, ON_FG if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
         if save:
             self._save_cfg()
 
