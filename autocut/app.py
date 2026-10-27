@@ -30,28 +30,30 @@ MEDIA_TYPES = [("Mídia", "*.mp4 *.mov *.mkv *.mxf *.avi *.m4v *.wav *.mp3 *.m4a
 # O tema escolhido nas configurações transforma os cinzas do tema Black (G) e troca a cor de destaque.
 #   black:   cinzas neutros e escuros, como os painéis do Premiere
 #   davinci: cinza médio do DaVinci Resolve, com o laranja dele
-#   glass:   Liquid Glass (estilo Apple): claro e prateado, cantos em pílula, borda clara de vidro e a janela
-#            levemente transparente; as prévias de vídeo continuam escuras
+#   glass:   Liquid Glass (estilo Apple): painéis brancos sobre um fundo quase branco, cantos bem redondos e
+#            borda de vidro (aro cinza-claro com um brilho branco por dentro); as prévias de vídeo continuam escuras
 THEME_SPEC = {
     "black": {"lift": 0, "gain": 1.0, "tint": None, "accent": ("#1473e6", "#2680eb"), "alpha": 1.0},
     "davinci": {"lift": 18, "gain": 0.93, "tint": None, "accent": ("#e8772e", "#f08a45"), "alpha": 1.0},
-    "glass": {"light": True, "tint": ("#dce4f0", 0.3), "accent": ("#0a84ff", "#3d9bff"), "alpha": 0.97,
-              "pill": True, "rim": "#ffffff",
-              # cinzas do Black que têm papel próprio no claro: bordas, aba selecionada, botões dos sliders, vídeo
-              "map": {"#2a2a2a": "#cdd2da", "#2e2e2e": "#ffffff", "#363636": "#f7f9fc", "#3a3a3a": "#c3c9d2",
+    "glass": {"light": True, "tint": ("#eef1f6", 0.15), "accent": ("#0a84ff", "#3d9bff"), "alpha": 1.0,
+              "pill": True, "rim": "#e2e4e9", "rim_inner": "#ffffff", "knob_rim": "#b4bac3",
+              # papéis dos cinzas do Black no claro: fundo, painel, trilho dos seletores (afundado), campo, borda,
+              # aba selecionada (branca, saltada), trilho e botão dos sliders, vídeo
+              "map": {"#0e0e0e": "#f1f2f5", "#151515": "#fcfcfd", "#1c1c1c": "#eceef2", "#111111": "#ffffff",
+                      "#2a2a2a": "#e2e4e9", "#2e2e2e": "#ffffff", "#363636": "#f7f8fa", "#3a3a3a": "#d3d7dd",
                       "#d9d9d9": "#ffffff", "#e6e6e6": "#ffffff", "#ffffff": "#ffffff", "#0b0b0b": "#1f2228",
                       "#000000": "#1f2228"},
-              "colors": {"cut_bg": "#f5d6d4", "margin_bg": "#d3eedd", "repeat_bg": "#e4dcfa", "fail_bg": "#f8d8e7"}},
+              "colors": {"cut_bg": "#f7dcda", "margin_bg": "#d9f1e2", "repeat_bg": "#e8e1fb", "fail_bg": "#fadfeb"}},
 }
 THEME = THEME_SPEC[settings.CURRENT["theme"]]
 
 
 def _light_gray(v):
-    """cinza do Black (escuro) para o claro: fundos viram prata/branco, linhas cinza médio, textos escuros"""
+    """cinza do Black (escuro) para o claro: fundos viram quase branco, linhas cinza-claro, textos escuros"""
     if v <= 40:
-        return min(255, round(222 + (v - 14) * 1.2))
+        return min(255, round(240 + (v - 14) * 0.6))
     if v < 100:
-        return round(215 - (v - 40) * 0.8)
+        return round(222 - (v - 40) * 0.8)
     return max(0, round(250 - v * 1.05))
 
 
@@ -304,7 +306,7 @@ class RoundFrame(tk.Canvas):
 
     def __init__(self, parent, fill, radius=14, padx=12, pady=10, outline=None, fill_x=True, stretch=False):
         super().__init__(parent, bg=parent.cget("bg"), highlightthickness=0, width=1, height=1)
-        self.fill, self.radius, self.padx, self.pady = fill, min(radius, 18 if THEME.get("pill") else 12), padx, pady
+        self.fill, self.radius, self.padx, self.pady = fill, (max(radius, 16) if radius >= 10 else radius) if THEME.get("pill") else min(radius, 12), padx, pady
         self.outline, self.fill_x, self.stretch = outline, fill_x, stretch
         self.inner = tk.Frame(self, bg=fill)
         self._win = self.create_window(padx, pady, window=self.inner, anchor="nw")
@@ -329,6 +331,9 @@ class RoundFrame(tk.Canvas):
         self.delete("bg")
         round_rect(self, 1, 1, w - 1, h - 1, self.radius, fill=self.fill,
                    outline=self.outline or THEME.get("rim") or self.fill, width=1, tags="bg")
+        if THEME.get("rim_inner") and not self.outline and w > 8 and h > 8:   # brilho de vidro por dentro do aro
+            round_rect(self, 2.5, 2.5, w - 2.5, h - 2.5, max(0, self.radius - 1.5), fill="",
+                       outline=THEME["rim_inner"], width=1, tags="bg")
         self.tag_lower("bg")
         if self.fill_x:
             self.itemconfigure(self._win, width=max(1, w - 2 * self.padx))
@@ -422,7 +427,7 @@ class Slider(tk.Canvas):
         self.create_line(11, cy, w - 11, cy, fill=G("#3a3a3a"), width=2, capstyle="round")
         self.create_line(11, cy, x, cy, fill=self.color, width=2, capstyle="round")
         k = self.knob
-        self.create_oval(x - k, cy - k, x + k, cy + k, fill=G("#d9d9d9"), outline=G("#d9d9d9"))
+        self.create_oval(x - k, cy - k, x + k, cy + k, fill=G("#d9d9d9"), outline=THEME.get("knob_rim") or G("#d9d9d9"))
 
 
 def draw_crossfade(c, x1, x2, y1, y2, color, label=None):
