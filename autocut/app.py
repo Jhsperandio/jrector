@@ -210,7 +210,7 @@ class RoundButton(tk.Canvas):
         w, h = f.measure(text) + 2 * padx, f.metrics("linespace") + 2 * pady
         super().__init__(parent, width=w, height=h, bg=parent.cget("bg"), highlightthickness=0, cursor="hand2")
         self.text, self.command = text, command
-        self.radius = 4 if small else (6 if primary else 5)
+        self.radius = 8 if small else (10 if primary else 9)
         self.base, self.hover_color = (ACCENT, ACCENT_HOVER) if primary else (CARD, BORDER)
         self.fg = "white" if primary else TEXT
         self.enabled, self.hovering = True, False
@@ -284,7 +284,7 @@ class RoundFrame(tk.Canvas):
 
     def __init__(self, parent, fill, radius=14, padx=12, pady=10, outline=None, fill_x=True, stretch=False):
         super().__init__(parent, bg=parent.cget("bg"), highlightthickness=0, width=1, height=1)
-        self.fill, self.radius, self.padx, self.pady = fill, min(radius, 6), padx, pady   # cantos discretos
+        self.fill, self.radius, self.padx, self.pady = fill, min(radius, 12), padx, pady   # cantos arredondados, sem exagero
         self.outline, self.fill_x, self.stretch = outline, fill_x, stretch
         self.inner = tk.Frame(self, bg=fill)
         self._win = self.create_window(padx, pady, window=self.inner, anchor="nw")
@@ -2281,7 +2281,7 @@ class App:
             ov.create_rectangle(0, 0, t0 * osx, oh, fill=BG, stipple="gray50", width=0)
             ov.create_rectangle(t1 * osx, 0, ow, oh, fill=BG, stipple="gray50", width=0)
             round_rect(ov, max(2, t0 * osx), 2, min(ow - 2, t1 * osx), oh - 2, 6, outline=VIEWPORT, fill="", width=2)
-        self._round(ov, ow, oh, BORDER, radius=6)
+        self._round(ov, ow, oh, BORDER, radius=10)
 
         self.draw_result()
         self._draw_playhead()
@@ -2338,7 +2338,7 @@ class App:
         c.create_line(cut, top - 2, cut, h - 4, fill="#ff3b30", width=2)
         c.create_polygon(cut - 4, top - 6, cut + 4, top - 6, cut, top - 1, fill="#ff3b30", outline="#ff3b30")
         c.create_text(w / 2, 9, text=label, fill=TEXT, font=(FONT, 8, "bold"))
-        self._round(c, w, h, BORDER, radius=6)
+        self._round(c, w, h, BORDER, radius=10)
 
     def draw_result(self):
         """Prévia da timeline final no estilo do DaVinci: clipes como blocos arredondados."""

@@ -385,7 +385,7 @@ class SettingsDialog:
 
     def _segment(self, parent, title, key, options):
         tk.Label(parent, text=title, bg=BG, fg=MUTED, font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(16, 6))
-        bar = RoundFrame(parent, CARD, radius=6, padx=3, pady=3)
+        bar = RoundFrame(parent, CARD, radius=10, padx=3, pady=3)
         bar.pack(fill="x")
         for col, (value, label) in enumerate(options):
             bar.inner.columnconfigure(col, weight=1, uniform=key)
@@ -413,12 +413,12 @@ class SettingsDialog:
             w, h = max(c.winfo_width(), 60), int(c.cget("height"))
             on = self.data["theme"] == value
             accent = spec["accent"][0]
-            round_rect(c, 1, 1, w - 1, h - 1, 6, fill=G("#0e0e0e", spec), outline=accent if on else BORDER)
-            round_rect(c, 9, 9, w - 9, 44, 4, fill=G("#1c1c1c", spec), outline="")
+            round_rect(c, 1, 1, w - 1, h - 1, 12, fill=G("#0e0e0e", spec), outline=accent if on else BORDER)
+            round_rect(c, 9, 9, w - 9, 44, 8, fill=G("#1c1c1c", spec), outline="")
             c.create_line(17, 27, w * 0.55, 27, fill=G("#3a3a3a", spec), width=2, capstyle="round")
             c.create_line(17, 27, w * 0.35, 27, fill=accent, width=2, capstyle="round")
             c.create_oval(w * 0.35 - 4, 23, w * 0.35 + 4, 31, fill=G("#d9d9d9", spec), outline="")
-            round_rect(c, w - 44, 19, w - 17, 35, 4, fill=accent, outline="")
+            round_rect(c, w - 44, 19, w - 17, 35, 7, fill=accent, outline="")
             c.create_text(12, h - 18, text=label, anchor="w", fill=G("#d4d4d4", spec),
                           font=(FONT, 10, "bold" if on else "normal"))
             if on:
