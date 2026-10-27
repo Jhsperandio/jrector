@@ -350,17 +350,17 @@ class Toggle(tk.Canvas):
 class Slider(tk.Canvas):
     """Slider compacto (estilo Lumetri): trilho fino, parte preenchida e botão pequeno que cresce ao arrastar."""
 
-    def __init__(self, parent, variable, lo, hi, step, bg, color=ACCENT, height=16):
-        super().__init__(parent, width=120, height=min(height, 16), bg=bg, highlightthickness=0, cursor="hand2")
+    def __init__(self, parent, variable, lo, hi, step, bg, color=ACCENT, height=14):
+        super().__init__(parent, width=80, height=min(height, 14), bg=bg, highlightthickness=0, cursor="hand2")
         self.var, self.lo, self.hi, self.step, self.color = variable, lo, hi, step, color
-        self.knob = 4.0
+        self.knob = 3.5
         self.anim = Animator(self)
         self.bind("<Configure>", lambda e: self.draw())
         self.bind("<ButtonPress-1>", self._press)
         self.bind("<B1-Motion>", self._set)
-        self.bind("<ButtonRelease-1>", lambda e: self._grow(4.0))
-        self.bind("<Enter>", lambda e: self._grow(5.0))
-        self.bind("<Leave>", lambda e: self._grow(4.0))
+        self.bind("<ButtonRelease-1>", lambda e: self._grow(3.5))
+        self.bind("<Enter>", lambda e: self._grow(4.5))
+        self.bind("<Leave>", lambda e: self._grow(3.5))
         variable.trace_add("write", lambda *_: self.draw())
 
     def _grow(self, size):
@@ -372,7 +372,7 @@ class Slider(tk.Canvas):
         self.anim.run(step, 100)
 
     def _press(self, event):
-        self._grow(6.0)
+        self._grow(5.5)
         self._set(event)
 
     def _value(self):
@@ -733,6 +733,19 @@ class App:
     def _divider(parent):
         tk.Frame(parent, bg=BORDER, height=1).pack(fill="x", pady=12)
 
+    @staticmethod
+    def _columns(parent, pady=(2, 0)):
+        """Duas colunas iguais lado a lado (os controles ficam mais curtos e a aba, mais baixa)."""
+        grid = tk.Frame(parent, bg=PANEL)
+        grid.pack(fill="x", pady=pady)
+        cols = []
+        for c in range(2):
+            grid.columnconfigure(c, weight=1, uniform="col")
+            col = tk.Frame(grid, bg=PANEL)
+            col.grid(row=0, column=c, sticky="new", padx=(0, 10) if c == 0 else (10, 0))
+            cols.append(col)
+        return cols
+
     def _threshold_row(self, parent, label, var, color, tip):
         row = tk.Frame(parent, bg=PANEL)
         row.pack(fill="x", pady=(2, 0))
@@ -749,11 +762,7 @@ class App:
 
         var.trace_add("write", show)
         show()
-        line = tk.Frame(parent, bg=PANEL)
-        line.pack(fill="x")
-        tk.Label(line, text="🔈", bg=PANEL, fg=MUTED).pack(side="left")
-        Slider(line, var, -80, 0, 1, PANEL, color=color).pack(side="left", fill="x", expand=True)
-        tk.Label(line, text="🔊", bg=PANEL, fg=MUTED).pack(side="left")
+        Slider(parent, var, -80, 0, 1, PANEL, color=color).pack(fill="x")
 
     @staticmethod
     def _ms_slider_row(parent, var, hi):
@@ -765,9 +774,10 @@ class App:
 
     def _build_levels(self, f):
         section_title(f, "Limiar de volume", PANEL).pack(anchor="w")
-        self._threshold_row(f, "Volume mínimo", self.min_db, MIN_LINE,
+        left, right = self._columns(f)
+        self._threshold_row(left, "Volume mínimo", self.min_db, MIN_LINE,
                             "Quando o volume fica abaixo deste valor, começa um silêncio.")
-        self._threshold_row(f, "Volume máximo", self.max_db, MAX_LINE,
+        self._threshold_row(right, "Volume máximo", self.max_db, MAX_LINE,
                             "O silêncio só termina quando o volume passa deste valor. "
                             "A faixa entre os dois evita cortes picotados quando o volume oscila.")
         auto = tk.Frame(f, bg=PANEL)
@@ -795,12 +805,15 @@ class App:
             ("pad_before", "Margem antes da fala", 1000, "Quanto do silêncio é mantido logo antes da fala recomeçar."),
             ("pad_after", "Margem depois da fala", 1000, "Quanto do silêncio é mantido logo após a fala terminar."),
         ]
-        for key, label, hi, tip in fields:
-            top = tk.Frame(f, bg=PANEL)
-            top.pack(anchor="w", pady=(12, 0))
-            tk.Label(top, text=label, bg=PANEL, fg=MUTED, font=(FONT, 10, "bold")).pack(side="left")
+        for i, (key, label, hi, tip) in enumerate(fields):
+            if i % 2 == 0:
+                cols = self._columns(f, pady=(10, 0))
+            col = cols[i % 2]
+            top = tk.Frame(col, bg=PANEL)
+            top.pack(anchor="w")
+            tk.Label(top, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9, "bold")).pack(side="left")
             info_icon(top, tip, PANEL).pack(side="left", padx=4)
-            self._ms_slider_row(f, self.ms[key], hi).pack(fill="x", pady=(2, 0))
+            self._ms_slider_row(col, self.ms[key], hi).pack(fill="x", pady=(2, 0))
         for v in self.ms.values():
             v.trace_add("write", lambda *_: self._highlight_preset())
         self._highlight_preset()
@@ -827,15 +840,14 @@ class App:
             self.quality_buttons[value] = b
         self._set_quality(self.rep_quality.get())
 
-        top = tk.Frame(f, bg=PANEL)
-        top.pack(anchor="w", pady=(10, 0))
-        tk.Label(top, text="Semelhança mínima", bg=PANEL, fg=MUTED, font=(FONT, 10, "bold")).pack(side="left")
-        info_icon(top, "Quanto duas frases precisam se parecer para contar como repetição. "
+        sim = tk.Frame(f, bg=PANEL)   # rótulo, slider e campo na mesma linha
+        sim.pack(fill="x", pady=(10, 0))
+        tk.Label(sim, text="Semelhança mínima", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold")).pack(side="left")
+        info_icon(sim, "Quanto duas frases precisam se parecer para contar como repetição. "
                        "Mais alto = só repetições quase idênticas.", PANEL).pack(side="left", padx=4)
-        sim = tk.Frame(f, bg=PANEL)
-        sim.pack(fill="x", pady=(2, 0))
-        Slider(sim, self.rep_sim, 50, 100, 1, PANEL, color=REPEAT_FG).pack(side="left", fill="x", expand=True)
-        ms_field(sim, self.rep_sim, PANEL, unit="%").pack(side="left", padx=(6, 0))
+        ms_field(sim, self.rep_sim, PANEL, unit="%").pack(side="right", padx=(6, 0))
+        Slider(sim, self.rep_sim, 50, 100, 1, PANEL, color=REPEAT_FG).pack(side="right", fill="x", expand=True,
+                                                                             padx=(12, 0))
         self.rep_sim.trace_add("write", lambda *_: self._redetect_repeats())
 
         st = tk.Frame(f, bg=PANEL)
