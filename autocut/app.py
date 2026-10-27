@@ -12,7 +12,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
-from . import engine, export, failures, link, paths, player, repeats
+from . import engine, export, failures, link, paths, player, repeats, settings
+from .i18n import TStringVar, tr
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 CONFIG_DIR = paths.DATA_DIR
@@ -26,22 +27,47 @@ MEDIA_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".avi", ".m4v", ".wav", ".mp3", ".
 MEDIA_TYPES = [("Mídia", "*.mp4 *.mov *.mkv *.mxf *.avi *.m4v *.wav *.mp3 *.m4a *.aac *.flac"), ("Todos", "*.*")]
 
 # ---------- tema ----------
-# cinzas neutros e escuros (como os painéis do Premiere); a cor de destaque só nos botões principais e controles
-BG = "#0e0e0e"
-PANEL = "#151515"
-CARD = "#1c1c1c"
-FIELD = "#111111"
-BORDER = "#2a2a2a"
-TEXT = "#d4d4d4"
-MUTED = "#7c7c7c"
-ACCENT = "#1473e6"
-ACCENT_HOVER = "#2680eb"
-TAB_ON, TAB_ON_HOVER = "#2e2e2e", "#363636"   # aba / opção selecionada
-WAVE = "#cfcfcf"
+# O tema escolhido nas configurações transforma os cinzas do tema Black (G) e troca a cor de destaque.
+#   black:   cinzas neutros e escuros, como os painéis do Premiere
+#   davinci: cinza médio do DaVinci Resolve, com o laranja dele
+#   glass:   vidro fosco azulado, com a janela levemente transparente
+THEME_SPEC = {
+    "black": {"lift": 0, "gain": 1.0, "tint": None, "accent": ("#1473e6", "#2680eb"), "alpha": 1.0},
+    "davinci": {"lift": 18, "gain": 0.93, "tint": None, "accent": ("#e8772e", "#f08a45"), "alpha": 1.0},
+    "glass": {"lift": 24, "gain": 0.9, "tint": ("#8fb4e8", 0.16), "accent": ("#4ea8ff", "#6cb8ff"), "alpha": 0.97},
+}
+THEME = THEME_SPEC[settings.CURRENT["theme"]]
+
+
+def G(color, spec=None):
+    """Cinza do tema Black (#rrggbb com r = g = b) convertido para o tema atual (ou spec); outras cores passam direto."""
+    spec = spec or THEME
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    if not r == g == b:
+        return color
+    v = min(255, round(spec["lift"] + r * spec["gain"]))
+    out = f"#{v:02x}{v:02x}{v:02x}"
+    if spec["tint"]:
+        tint, amount = spec["tint"]
+        out = "#" + "".join(f"{round(int(out[i:i + 2], 16) * (1 - amount) + int(tint[i:i + 2], 16) * amount):02x}"
+                            for i in (1, 3, 5))
+    return out
+
+
+BG = G("#0e0e0e")
+PANEL = G("#151515")
+CARD = G("#1c1c1c")
+FIELD = G("#111111")
+BORDER = G("#2a2a2a")
+TEXT = G("#d4d4d4")
+MUTED = G("#7c7c7c")
+ACCENT, ACCENT_HOVER = THEME["accent"]
+TAB_ON, TAB_ON_HOVER = G("#2e2e2e"), G("#363636")   # aba / opção selecionada
+WAVE = G("#cfcfcf")
 CUT_BG, CUT_FG = "#2e1515", "#c8463f"
 MARGIN_BG, MARGIN_FG = "#112619", "#3fae6f"
 MIN_LINE, MAX_LINE = "#e5483f", "#e0a03a"
-OVERVIEW_BG, OVERVIEW_WAVE = "#181818", "#8f8f8f"
+OVERVIEW_BG, OVERVIEW_WAVE = G("#181818"), G("#8f8f8f")
 VIEWPORT = "#5a9cf0"
 VIDEO_CLIP, AUDIO_CLIP = "#3f6f9f", "#3e8a5c"
 REPEAT_BG, REPEAT_FG = "#2a1d4a", "#9b7bff"
@@ -116,7 +142,7 @@ class Tooltip:
         self.tip = tk.Toplevel(self.widget)
         self.tip.wm_overrideredirect(True)
         self.tip.wm_geometry(f"+{x}+{y}")
-        tk.Label(self.tip, text=self.text, bg="#000000", fg=TEXT, font=(FONT, 9), justify="left",
+        tk.Label(self.tip, text=self.text, bg=G("#000000"), fg=TEXT, font=(FONT, 9), justify="left",
                  wraplength=260, padx=8, pady=6).pack()
 
     def hide(self, _):
@@ -177,6 +203,7 @@ class Animator:
 
 class RoundButton(tk.Canvas):
     def __init__(self, parent, text, command, primary=False, small=False):
+        text = tr(text)   # mede o texto já no idioma escolhido
         self.font = (FONT, 9 if small else (11 if primary else 10), "bold" if primary else "normal")
         f = tkfont.Font(root=parent, font=self.font)
         padx, pady = (10, 4) if small else ((18, 11) if primary else (14, 6))
@@ -210,7 +237,7 @@ class RoundButton(tk.Canvas):
 
     def _press(self, _):
         if self.enabled:
-            self._fade(_mix(self.base, "#000000", 0.25), 60)
+            self._fade(_mix(self.base, G("#000000"), 0.25), 60)
 
     def _release(self, e):
         if not self.enabled:
@@ -226,9 +253,9 @@ class RoundButton(tk.Canvas):
         self._fade(self.hover_color if self.hovering else base)
 
     def set_text(self, text):
-        self.text = text
+        self.text = tr(text)
         f = tkfont.Font(root=self, font=self.font)
-        self.config(width=max(int(self.cget("width")), f.measure(text) + 24))
+        self.config(width=max(int(self.cget("width")), f.measure(self.text) + 24))
         self.draw()
 
     def set_enabled(self, on):
@@ -243,7 +270,7 @@ class RoundButton(tk.Canvas):
         if w < 4:
             w, h = int(self.cget("width")), int(self.cget("height"))
         fill = self.color if self.enabled else _mix(self.base, BG, 0.55)
-        fg = self.fg if self.enabled else "#5e5e5e"
+        fg = self.fg if self.enabled else G("#5e5e5e")
         round_rect(self, 1, 1, w - 1, h - 1, self.radius, fill=fill, outline=fill)
         self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=self.font)
 
@@ -314,10 +341,10 @@ class Toggle(tk.Canvas):
 
     def draw(self):
         self.delete("all")
-        fill = _mix("#3a3a3a", ACCENT, self.pos)
+        fill = _mix(G("#3a3a3a"), ACCENT, self.pos)
         round_rect(self, 5, 5, 37, 19, 7, fill=fill, outline=fill)   # pílula fina, como a do Lumetri
         x = 12 + self.pos * 18
-        self.create_oval(x - 5, 7, x + 5, 17, fill="#e6e6e6", outline="#e6e6e6")
+        self.create_oval(x - 5, 7, x + 5, 17, fill=G("#e6e6e6"), outline=G("#e6e6e6"))
 
 
 class Slider(tk.Canvas):
@@ -372,16 +399,16 @@ class Slider(tk.Canvas):
         cy = h / 2
         frac = (min(self.hi, max(self.lo, self._value())) - self.lo) / (self.hi - self.lo)
         x = 11 + frac * (w - 22)
-        self.create_line(11, cy, w - 11, cy, fill="#3a3a3a", width=2, capstyle="round")
+        self.create_line(11, cy, w - 11, cy, fill=G("#3a3a3a"), width=2, capstyle="round")
         self.create_line(11, cy, x, cy, fill=self.color, width=2, capstyle="round")
         k = self.knob
-        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#d9d9d9", outline="#d9d9d9")
+        self.create_oval(x - k, cy - k, x + k, cy + k, fill=G("#d9d9d9"), outline=G("#d9d9d9"))
 
 
 def draw_crossfade(c, x1, x2, y1, y2, color, label=None):
     """Bloco de transição no estilo do DaVinci: fade-out do clipe A cruzando com o fade-in do B."""
-    edge = _mix(color, "#ffffff", 0.45)
-    round_rect(c, x1, y1, x2, y2, 4, fill="#141414", outline=edge)
+    edge = _mix(color, G("#ffffff"), 0.45)
+    round_rect(c, x1, y1, x2, y2, 4, fill=G("#141414"), outline=edge)
     top, bot = y1 + 3, y2 - 3
     out_pts, in_pts = [], []
     for i in range(13):
@@ -389,8 +416,8 @@ def draw_crossfade(c, x1, x2, y1, y2, color, label=None):
         x = x1 + 2 + (x2 - x1 - 4) * t
         out_pts += [x, bot - (bot - top) * math.cos(t * math.pi / 2)]   # ganho de A: 1 → 0
         in_pts += [x, bot - (bot - top) * math.sin(t * math.pi / 2)]    # ganho de B: 0 → 1
-    c.create_line(out_pts, fill=_mix(color, "#ffffff", 0.25), width=2, smooth=True)
-    c.create_line(in_pts, fill="#ffffff", width=2, smooth=True)
+    c.create_line(out_pts, fill=_mix(color, G("#ffffff"), 0.25), width=2, smooth=True)
+    c.create_line(in_pts, fill=G("#ffffff"), width=2, smooth=True)
     if label and x2 - x1 > 46:
         c.create_text((x1 + x2) / 2, y1 - 1, text=label, anchor="s", fill=TEXT, font=(FONT, 8, "bold"))
 
@@ -520,7 +547,7 @@ class App:
         self.ffmpeg_dir = tk.StringVar(value=self.cfg.get("ffmpeg_dir", ""))
         self.link_backup = tk.BooleanVar(value=self.cfg.get("link_backup", True))
         self.zoom = tk.DoubleVar(value=1.0)
-        self.status = tk.StringVar(value="Abra um vídeo ou áudio para começar.")
+        self.status = TStringVar(value="Abra um vídeo ou áudio para começar.")
 
         self._build()
         self._dropping = False
@@ -547,7 +574,7 @@ class App:
         for name, bg in (("Dark.TRadiobutton", PANEL), ("Footer.TRadiobutton", BG)):
             s.map(name, background=[("active", bg)],
                   indicatorbackground=[("selected", "white"), ("active", CARD)],
-                  foreground=[("disabled", "#5a5a5a")])
+                  foreground=[("disabled", G("#5a5a5a"))])
         s.configure("Dark.TRadiobutton", upperbordercolor=MUTED, lowerbordercolor=MUTED)
         s.configure("Accent.Horizontal.TProgressbar", background=ACCENT, troughcolor=BG,
                     bordercolor=BG, lightcolor=ACCENT, darkcolor=ACCENT, thickness=3)
@@ -1022,7 +1049,7 @@ class App:
         for v, b in self.quality_buttons.items():
             active = v == value
             b.set_colors(REPEAT_FG if active else CARD, "white" if active else MUTED,
-                         hover=_mix(REPEAT_FG, "#ffffff", 0.15) if active else BORDER)
+                         hover=_mix(REPEAT_FG, G("#ffffff"), 0.15) if active else BORDER)
 
     def _rep_similarity(self):
         try:
@@ -1294,7 +1321,7 @@ class App:
                                  "timeline ativa. “Acompanhar” traz para cá os arquivos que você joga na timeline; "
                                  "“Aplicar cortes” cria no editor uma sequência nova já cortada.")
         self.btn_apply = make_button(bar, "Aplicar cortes", self.apply_to_editor, small=True)
-        self.btn_apply.set_colors(_mix(VIEWPORT, PANEL, 0.35), "white", hover=VIEWPORT)
+        self.btn_apply.set_colors(_mix(ACCENT, PANEL, 0.35), "white", hover=ACCENT)
         self.btn_apply.set_enabled(False)
         self.btn_apply.pack(side="right")
         self.link_pref = self.cfg.get("link_pref", "premiere")
@@ -1327,7 +1354,7 @@ class App:
     def _draw_link_dot(self, on, color=None):
         c = self.link_dot
         c.delete("all")
-        fill = color or ("#3fae6f" if on else "#444444")
+        fill = color or ("#3fae6f" if on else G("#444444"))
         c.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     def _start_link(self):
@@ -1857,7 +1884,7 @@ class App:
             self.file_label.config(text="Nenhum arquivo", fg=MUTED)
         else:
             entry = self.files[self.current]
-            state = "" if ready else ("  — erro na análise" if entry["error"] else "  — analisando…")
+            state = "" if ready else tr("  — erro na análise" if entry["error"] else "  — analisando…")
             prefix = f"{self.current + 1}/{n}  ·  " if n > 1 else ""
             self.file_label.config(text=prefix + os.path.basename(entry["path"]) + state, fg=TEXT)
         self.btn_prev.set_enabled(n > 1 and self.current > 0)
@@ -2152,7 +2179,7 @@ class App:
             db = max(DB_BOTTOM, min(DB_TOP, db))
             return top + (DB_TOP - db) / (DB_TOP - DB_BOTTOM) * (bottom - top)
 
-        c.create_rectangle(GUTTER, top, w, bottom, fill="#191919", width=0)
+        c.create_rectangle(GUTTER, top, w, bottom, fill=G("#191919"), width=0)
         for db in range(0, -81, -20):
             y = y_of(db)
             c.create_text(GUTTER - 6, y, text=f"{db}dB", anchor="e", fill=TEXT, font=(FONT, 8, "bold"))
@@ -2272,7 +2299,7 @@ class App:
             ms = max(0.0, float(self.xfade_ms.get().replace(",", ".")))
         except ValueError:
             ms = 0.0
-        c.create_rectangle(0, 0, w, h, fill="#101010", width=0)
+        c.create_rectangle(0, 0, w, h, fill=G("#101010"), width=0)
         x0, x1 = 10, w - 10
         scale = (x1 - x0) / 2.0               # 2 segundos de timeline
         cut = x0 + scale * 1.0
@@ -2286,8 +2313,8 @@ class App:
             y2 = y1 + row_h
             fade = kind == "both" or (kind == "audio" and which == "audio")
             h_px = hw if fade else 0
-            round_rect(c, x0, y1, cut - 1 + (0 if fade else 0), y2, 5, fill=color, outline=_mix(color, "#ffffff", 0.15))
-            round_rect(c, cut + 1, y1, x1, y2, 5, fill=color, outline=_mix(color, "#ffffff", 0.15))
+            round_rect(c, x0, y1, cut - 1 + (0 if fade else 0), y2, 5, fill=color, outline=_mix(color, G("#ffffff"), 0.15))
+            round_rect(c, cut + 1, y1, x1, y2, 5, fill=color, outline=_mix(color, G("#ffffff"), 0.15))
             c.create_text(x0 + 8, (y1 + y2) / 2, text=f"{name} · Clipe A", anchor="w", fill="white", font=(FONT, 8, "bold"))
             c.create_text(x1 - 8, (y1 + y2) / 2, text=f"Clipe B · {name}", anchor="e", fill="white", font=(FONT, 8, "bold"))
             if h_px >= 1:
@@ -2339,7 +2366,7 @@ class App:
                 fill = color if on else _mix(color, PANEL, 0.7)
                 x1, x2 = 8 + start * scale + 1, 8 + (start + dur) * scale - 1
                 if x2 - x1 >= 8:
-                    round_rect(rc, x1, y1, x2, y2, 5, fill=fill, outline=_mix(fill, "#ffffff", 0.15))
+                    round_rect(rc, x1, y1, x2, y2, 5, fill=fill, outline=_mix(fill, G("#ffffff"), 0.15))
                 else:
                     rc.create_rectangle(x1, y1, max(x1 + 1, x2), y2, fill=fill, width=0)
                 if x2 - x1 > 48:

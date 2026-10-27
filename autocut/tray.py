@@ -112,8 +112,9 @@ class Tray(threading.Thread):
             return
         nid = self._data()
         nid.uFlags = NIF_INFO
-        nid.szInfoTitle = title[:63]
-        nid.szInfo = text[:255]
+        from .i18n import tr
+        nid.szInfoTitle = tr(title)[:63]
+        nid.szInfo = tr(text)[:255]
         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid))
 
     def stop(self):

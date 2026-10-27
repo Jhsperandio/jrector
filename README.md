@@ -15,6 +15,16 @@ Criado por **Jhsperandio**. Uso pessoal: não há releases públicas nem atualiz
 | ∿ **SpeedRamp** | Editor de curvas (estilo Easify) que aplica a curva nos keyframes do clipe selecionado. |
 | ▦ **Galeria** | Biblioteca de presets (SFX, MOGRTs, vídeos, zooms, transições e camadas de ajuste) ligada à pasta **"Jrector Galeria"** do projeto. |
 
+## Configurações
+
+Botão direito na logo do Jrector (canto superior esquerdo) ou no ícone perto do relógio > **Configurações…**:
+
+- **Idioma:** Português, English ou Español. A tradução fica em `autocut/assets/lang/<idioma>.json` e é aplicada aos textos da tela sem mudar o código, que continua em português (`autocut/i18n.py`). Textos novos precisam entrar nesses arquivos.
+- **Tema:** Black (cinzas neutros, estilo Premiere), DaVinci (cinza médio com laranja) ou Liquid Glass (vidro azulado, janela levemente transparente). Os temas derivam dos cinzas do Black pela função `G()` em `autocut/app.py`.
+- **Tamanho da interface:** Pequeno, Médio ou Grande (escala das fontes, ícones e janela).
+
+As escolhas ficam em `settings.json` na pasta de dados e valem quando o Jrector reinicia (a janela oferece **Reiniciar agora**).
+
 ## Convive com o Jcut
 
 O Jrector foi separado do Jcut para os dois poderem ficar instalados na mesma máquina:

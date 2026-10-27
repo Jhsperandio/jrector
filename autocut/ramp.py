@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import simpledialog
 
 from . import curves
-from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FONT, MUTED, PANEL, TEXT, RoundFrame, Slider,
+from .app import (G, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FONT, MUTED, PANEL, TEXT, RoundFrame, Slider,
                   Tooltip, info_icon, make_button)
 
 STATE_FILE = os.path.join(CONFIG_DIR, "ramp.json")
@@ -43,7 +43,7 @@ class Ramp:
         self.lut = curves.sample(self.curve)
         self._drag = None
         self._anim_t0 = time.monotonic()
-        self.status = tk.StringVar(value="Selecione um clipe com dois ou mais keyframes (Premiere, ou Fusion no DaVinci) e clique em Aplicar.")
+        self.status = TStringVar(value="Selecione um clipe com dois ou mais keyframes (Premiere, ou Fusion no DaVinci) e clique em Aplicar.")
         self.amp = tk.DoubleVar(value=self.curve.amp)
         self.freq = tk.DoubleVar(value=self.curve.freq)
         self.decay = tk.DoubleVar(value=self.curve.decay)
@@ -105,7 +105,7 @@ class Ramp:
             val.config(text=f"{var.get():.2f}".rstrip("0").rstrip("."))
             self.param_rows[key] = row
 
-        self.graph = tk.Canvas(f, bg="#111111", highlightthickness=0, height=300, cursor="crosshair")
+        self.graph = tk.Canvas(f, bg=G("#111111"), highlightthickness=0, height=300, cursor="crosshair")
         self.graph.pack(fill="both", expand=True, pady=(8, 0))
         self.graph.bind("<Configure>", lambda e: self.draw())
         self.graph.bind("<ButtonPress-1>", self._press)
@@ -113,7 +113,7 @@ class Ramp:
         self.graph.bind("<ButtonRelease-1>", lambda e: self._release())
         self.graph.bind("<Double-Button-1>", self._double)
         self.hint = tk.Label(f, text="Arraste as bolinhas verdes · Ctrl+clique na curva: novo ponto · "
-                                     "duplo clique no ponto: remove", bg=PANEL, fg="#6a6a6a", font=(FONT, 8), anchor="w")
+                                     "duplo clique no ponto: remove", bg=PANEL, fg=G("#6a6a6a"), font=(FONT, 8), anchor="w")
         self.hint.pack(fill="x", pady=(4, 0))
 
         # presets
@@ -256,11 +256,11 @@ class Ramp:
         w, h = c.winfo_width(), c.winfo_height()
         for k in range(0, 11):
             x = sx(k / 10)
-            c.create_line(x, 0, x, h, fill="#1c1c1c")
+            c.create_line(x, 0, x, h, fill=G("#1c1c1c"))
         for k in range(-10, 21):
             y = sy(k / 10)
             if 0 <= y <= h:
-                c.create_line(0, y, w, y, fill="#1c1c1c")
+                c.create_line(0, y, w, y, fill=G("#1c1c1c"))
         c.create_line(sx(0), sy(0), sx(1), sy(0), fill=AXIS, width=2)
         c.create_line(sx(0), sy(0), sx(0), sy(1), fill=AXIS, width=2)
         c.create_line(sx(0), sy(1), sx(1), sy(1), fill="#3a3216", dash=(3, 3))
@@ -309,7 +309,7 @@ class Ramp:
             for k in range(0, 25):
                 y = ys[int(k / 24 * n)]
                 x = x0 + (x1 - x0) * y
-                c.create_oval(x - 2, 21, x + 2, 25, fill="#555555", outline="")
+                c.create_oval(x - 2, 21, x + 2, 25, fill=G("#555555"), outline="")
             y = ys[int(u * n)]
             x = x0 + (x1 - x0) * y
             c.create_oval(x - 6, 17, x + 6, 29, fill=CURVE_COLOR, outline="")

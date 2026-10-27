@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from . import chapters, engine, failures, link, repeats
-from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
+from .app import (G, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
                   RoundFrame, Slider, ThinScrollbar, Tooltip, info_icon, make_button)
 from .downloader import ProgressBar
 
@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover
 CONFIG_FILE = os.path.join(CONFIG_DIR, "capmarker.json")
 # cores de marcador do Premiere (índice do setColorByIndex)
 COLORS = [("Verde", 0, "#3fae6f"), ("Vermelho", 1, "#e5484d"), ("Roxo", 2, "#b46bd6"), ("Laranja", 3, "#f0883e"),
-          ("Amarelo", 4, "#e6c229"), ("Branco", 5, "#e8e8e8"), ("Azul", 6, "#4a8ef0"), ("Ciano", 7, "#3ec6d6")]
+          ("Amarelo", 4, "#e6c229"), ("Branco", 5, G("#e8e8e8")), ("Azul", 6, "#4a8ef0"), ("Ciano", 7, "#3ec6d6")]
 HEX = {i: h for _, i, h in COLORS}
 VARIED = -1                              # uma cor diferente para cada capítulo
 CYCLE = [3, 4, 0, 7, 6, 2, 1]            # ordem das cores variadas (sem o branco)
@@ -54,7 +54,7 @@ class CapMarker:
         self.result_seq = None    # sequência analisada: (editor, id ou nome)
         self._busy = False
         self._cache = {}          # (arquivo, início, fim, qualidade) -> palavras
-        self.status = tk.StringVar(value="Abra a sequência decupada no Premiere ou no DaVinci e clique em Analisar.")
+        self.status = TStringVar(value="Abra a sequência decupada no Premiere ou no DaVinci e clique em Analisar.")
         self._build()
         self._setup_drop()
         self.root.after(1000, self._tick)
@@ -201,7 +201,7 @@ class CapMarker:
 
     def _dot(self, on):
         self.dot.delete("all")
-        fill = "#3fae6f" if on else "#444444"
+        fill = "#3fae6f" if on else G("#444444")
         self.dot.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     @staticmethod
@@ -392,7 +392,7 @@ class CapMarker:
             child.destroy()
         if not self.result:
             self.count_label.config(text="")
-            tk.Label(self.list, text="Nenhuma análise ainda.", bg=PANEL, fg="#6a6a6a", font=(FONT, 10),
+            tk.Label(self.list, text="Nenhuma análise ainda.", bg=PANEL, fg=G("#6a6a6a"), font=(FONT, 10),
                      anchor="w").pack(fill="x", padx=8, pady=6)
             return
         found = [c for c in self.result if c.found]

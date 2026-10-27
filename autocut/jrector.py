@@ -8,12 +8,12 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from . import finder, paths, tray
+from . import finder, i18n, paths, settings, tray
 from .capmarker import CapMarker
 from .ramp import Ramp
 from .gallery import Gallery
-from .app import (ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, App, RoundFrame,
-                  TkinterDnD, make_button)
+from .app import (G, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
+                  THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
 from .downloader import Downloader, ProgressBar
 from .version import VERSION
 
@@ -53,9 +53,12 @@ class Jrector:
             root.iconbitmap(default=os.path.join(ASSETS, "icon.ico"))
         except tk.TclError:
             pass
-        h = min(1010, root.winfo_screenheight() - 80)
-        root.geometry(f"720x{h}+40+10")
-        root.minsize(680, 720)
+        k = settings.scale_factor()   # tamanho da interface: as fontes já crescem pelo tk scaling, a janela acompanha
+        h = min(int(1010 * k), root.winfo_screenheight() - 80)
+        root.geometry(f"{int(720 * k)}x{h}+40+10")
+        root.minsize(int(680 * k), min(int(720 * k), root.winfo_screenheight() - 80))
+        if THEME["alpha"] < 1:   # Liquid Glass: janela levemente transparente
+            root.attributes("-alpha", THEME["alpha"])
 
         # barra de título própria: arrasta pela faixa de cima; só minimizar e fechar
         root.configure(highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
@@ -67,7 +70,7 @@ class Jrector:
             b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white"))
             b.bind("<Leave>", lambda e, w=b: w.config(bg=BG, fg=MUTED))
             b.bind("<ButtonRelease-1>", lambda e, c=cmd: c())
-        credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg="#5a5a5a", font=(FONT, 8))
+        credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg=G("#5a5a5a"), font=(FONT, 8))
         credit.pack(side="left", padx=12)
         top = tk.Frame(root, bg=BG)
         top.pack(fill="x", padx=16, pady=(0, 0))
@@ -83,6 +86,8 @@ class Jrector:
         for w in drag:
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
+        for w in drag[3:]:   # botão direito na logo (ou no nome): configurações
+            w.bind("<Button-3>", lambda e: SettingsDialog(self))
         bar = RoundFrame(top, CARD, radius=14, padx=3, pady=3)
         bar.pack(side="left", fill="x", expand=True, padx=(16, 0))
         self.tab_buttons, self.pages = {}, {}
@@ -119,9 +124,11 @@ class Jrector:
             ("Buscar efeito  (" + self.effects.hotkey_combo["label"] + ")",
              lambda: root.after(0, self.effects.show_popup)),
             None,
+            ("Configurações…", lambda: root.after(0, lambda: SettingsDialog(self))),
             ("Pasta de dados…", lambda: root.after(0, lambda: DataDirDialog(self))),
             ("Sair do Jrector", lambda: root.after(0, self.quit)),
         ])
+        self.tray.menu = [(tr(e[0]), e[1]) if e else None for e in self.tray.menu]   # o menu é nativo do Windows
         self.tray.start()
         # alça para redimensionar no canto de baixo (a janela não tem mais borda do Windows)
         grip = tk.Canvas(root, width=14, height=14, bg=BG, highlightthickness=0, cursor="size_nw_se")
@@ -325,6 +332,119 @@ class DataDirDialog:
         self.app.quit(save=False)
 
 
+class SettingsDialog:
+    """Configurações gerais (botão direito na logo ou no ícone perto do relógio): idioma, tema e tamanho da interface.
+
+    Cada escolha é salva na hora; como cores e fontes são montadas ao abrir, valem depois de reiniciar o Jrector.
+    """
+
+    def __init__(self, app):
+        old = getattr(app, "_settings_win", None)
+        if old is not None and old.winfo_exists():
+            old.deiconify()
+            old.lift()
+            old.focus_force()
+            return
+        self.app, root = app, app.root
+        self.data = settings.load()
+        self.win = w = app._settings_win = tk.Toplevel(root)
+        w.title("Configurações do Jrector")
+        w.configure(bg=BG)
+        w.resizable(False, False)
+        w.attributes("-topmost", True)
+        if THEME["alpha"] < 1:
+            w.attributes("-alpha", THEME["alpha"])
+        f = tk.Frame(w, bg=BG)
+        f.pack(fill="both", expand=True, padx=22, pady=18)
+        tk.Frame(f, bg=BG, width=440, height=0).pack()
+        tk.Label(f, text="Configurações", bg=BG, fg=TEXT, font=(FONT, 14, "bold"), anchor="w").pack(fill="x")
+
+        self.buttons = {}
+        self._segment(f, "IDIOMA", "lang", list(settings.LANGS))
+        self._themes(f)
+        self._segment(f, "TAMANHO DA INTERFACE", "scale", [(k, name) for k, name, _ in settings.SCALES])
+
+        self.note = tk.Label(f, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=440)
+        self.note.pack(fill="x", pady=(16, 0))
+        row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(10, 0))
+        self.btn_restart = make_button(row, "Reiniciar agora", self._restart, primary=True)
+        self.btn_restart.pack(side="right")
+        make_button(row, "Fechar", w.destroy).pack(side="right", padx=8)
+        self._refresh()
+
+        w.update_idletasks()
+        if root.winfo_viewable():
+            x = root.winfo_x() + (root.winfo_width() - w.winfo_reqwidth()) // 2
+            y = root.winfo_y() + 90
+        else:
+            x = (w.winfo_screenwidth() - w.winfo_reqwidth()) // 2
+            y = (w.winfo_screenheight() - w.winfo_reqheight()) // 3
+        w.geometry(f"+{max(0, x)}+{max(0, y)}")
+        w.focus_force()
+
+    def _segment(self, parent, title, key, options):
+        tk.Label(parent, text=title, bg=BG, fg=MUTED, font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(16, 6))
+        bar = RoundFrame(parent, CARD, radius=6, padx=3, pady=3)
+        bar.pack(fill="x")
+        for col, (value, label) in enumerate(options):
+            bar.inner.columnconfigure(col, weight=1, uniform=key)
+            b = make_button(bar.inner, label, lambda v=value: self._pick(key, v), small=True)
+            b.grid(row=0, column=col, sticky="ew", padx=1)
+            self.buttons[(key, value)] = b
+
+    def _themes(self, parent):
+        tk.Label(parent, text="TEMA", bg=BG, fg=MUTED, font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(16, 6))
+        row = tk.Frame(parent, bg=BG)
+        row.pack(fill="x")
+        self.theme_cards = {}
+        for col, (value, label) in enumerate(settings.THEMES):
+            row.columnconfigure(col, weight=1, uniform="theme")
+            c = tk.Canvas(row, width=136, height=92, bg=BG, highlightthickness=0, cursor="hand2")
+            c.grid(row=0, column=col, padx=(0 if col == 0 else 6, 0), sticky="ew")
+            c.bind("<Button-1>", lambda e, v=value: self._pick("theme", v))
+            c.bind("<Configure>", lambda e: self._draw_themes())
+            self.theme_cards[value] = (c, THEME_SPEC[value], label)
+
+    def _draw_themes(self):
+        """miniatura de cada tema: fundo, um painel com slider e botão, e o nome"""
+        for value, (c, spec, label) in self.theme_cards.items():
+            c.delete("all")
+            w, h = max(c.winfo_width(), 60), int(c.cget("height"))
+            on = self.data["theme"] == value
+            accent = spec["accent"][0]
+            round_rect(c, 1, 1, w - 1, h - 1, 6, fill=G("#0e0e0e", spec), outline=accent if on else BORDER)
+            round_rect(c, 9, 9, w - 9, 44, 4, fill=G("#1c1c1c", spec), outline="")
+            c.create_line(17, 27, w * 0.55, 27, fill=G("#3a3a3a", spec), width=2, capstyle="round")
+            c.create_line(17, 27, w * 0.35, 27, fill=accent, width=2, capstyle="round")
+            c.create_oval(w * 0.35 - 4, 23, w * 0.35 + 4, 31, fill=G("#d9d9d9", spec), outline="")
+            round_rect(c, w - 44, 19, w - 17, 35, 4, fill=accent, outline="")
+            c.create_text(12, h - 18, text=label, anchor="w", fill=G("#d4d4d4", spec),
+                          font=(FONT, 10, "bold" if on else "normal"))
+            if on:
+                c.create_text(w - 12, h - 18, text="✓", anchor="e", fill=accent, font=(FONT, 11, "bold"))
+
+    def _pick(self, key, value):
+        self.data[key] = value
+        settings.save(self.data)
+        self._refresh()
+
+    def _refresh(self):
+        for (key, value), b in self.buttons.items():
+            on = self.data[key] == value
+            b.set_colors(TAB_ON if on else CARD, "white" if on else MUTED, hover=TAB_ON_HOVER if on else BORDER)
+        self._draw_themes()
+        changed = any(self.data[k] != settings.CURRENT[k] for k in settings.DEFAULTS)
+        self.note.config(text="Reinicie o Jrector para aplicar as mudanças." if changed else
+                         "Idioma, tema e tamanho são aplicados quando o Jrector reinicia.")
+        self.btn_restart.set_enabled(changed)
+
+    def _restart(self):
+        self.app.save_all()
+        restart()
+        self.app.quit(save=False)
+
+
 def restart():
     """Abre outra cópia do Jrector que espera esta fechar (senão ela só acordaria esta, que está saindo)."""
     cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
@@ -353,7 +473,9 @@ def main():
             pass
     if tray.already_running():
         return   # a cópia aberta recebeu o aviso e aparece sozinha
+    i18n.install()
     root = tk.Tk()
+    root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * settings.scale_factor())
     root.dnd_ok = False
     if TkinterDnD:
         try:
