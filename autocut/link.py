@@ -1018,6 +1018,76 @@ class ResolveLink:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
+    # ---------- Color: a cor do DaVinci vai para o Premiere como LUT ----------
+    @staticmethod
+    def _tc(frame, fps):
+        f = int(frame)
+        return f"{f // (3600 * fps):02d}:{f // (60 * fps) % 60:02d}:{f // fps % 60:02d}:{f % fps:02d}"
+
+    def dv_color_clips(self):
+        """Clipes de vídeo da timeline atual (de qual copiar a cor); o que está sob o cursor vem marcado."""
+        try:
+            tl = self.resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
+            if tl is None:
+                return {"ok": False, "error": "Nenhuma timeline aberta no DaVinci."}
+            fps = int(round(float(tl.GetSetting("timelineFrameRate") or 24)))
+            cur = tl.GetCurrentVideoItem() or self._item_at_playhead(tl)
+            cur_id = cur.GetUniqueId() if cur else None
+            clips = []
+            for t in range(1, tl.GetTrackCount("video") + 1):
+                for it in tl.GetItemListInTrack("video", t) or []:
+                    mpi = it.GetMediaPoolItem()
+                    if mpi is None:   # títulos, geradores: sem cor de câmera para copiar
+                        continue
+                    # quadro do meio do trecho usado, em segundos da mídia (a prévia tira o quadro do arquivo bruto)
+                    try:
+                        src_fps = float(mpi.GetClipProperty("FPS") or fps)
+                        mid = (float(it.GetSourceStartFrame()) + float(it.GetSourceEndFrame())) / 2 / src_fps
+                    except (TypeError, ValueError):
+                        mid = 0.0
+                    clips.append({"id": it.GetUniqueId(), "name": it.GetName(), "track": t,
+                                  "tc": self._tc(it.GetStart(), fps), "current": it.GetUniqueId() == cur_id,
+                                  "path": mpi.GetClipProperty("File Path") or "", "mid": mid})
+            clips.sort(key=lambda c: (c["tc"], c["track"]))
+            return {"ok": True, "timeline": tl.GetName(), "clips": clips}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def dv_export_lut(self, clip_id, folder):
+        """Exporta a cor (todos os nós da página Color) de um clipe como LUT .cube de 33 pontos.
+        O DaVinci só exporta com a página Color aberta: abre por um instante e volta para a página de antes."""
+        try:
+            tl = self.resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
+            if tl is None:
+                return {"ok": False, "error": "Nenhuma timeline aberta no DaVinci."}
+            item = None
+            for t in range(1, tl.GetTrackCount("video") + 1):
+                for it in tl.GetItemListInTrack("video", t) or []:
+                    if it.GetUniqueId() == clip_id:
+                        item = it
+            if item is None:
+                return {"ok": False, "error": "O clipe não está mais na timeline do DaVinci: atualize a lista."}
+            fps = int(round(float(tl.GetSetting("timelineFrameRate") or 24)))
+            stem = f"{tl.GetName()} - {os.path.splitext(item.GetName())[0]} {self._tc(item.GetStart(), fps)}"
+            stem = "".join(ch for ch in stem.replace(":", "-") if ch not in '\\/:*?"<>|').strip()
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, stem + ".cube")
+            if os.path.exists(path):
+                os.remove(path)
+            page = self.resolve.GetCurrentPage()
+            try:
+                if page != "color":
+                    self.resolve.OpenPage("color")
+                ok = item.ExportLUT(self.resolve.EXPORT_LUT_33PTCUBE, path)
+            finally:
+                if page and page != "color":
+                    self.resolve.OpenPage(page)
+            if not ok or not os.path.exists(path):
+                return {"ok": False, "error": "O DaVinci não exportou o LUT desse clipe."}
+            return {"ok": True, "path": path, "name": item.GetName()}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
     # ---------- Galeria no DaVinci (SFX e mídia) ----------
     def dv_insert_media(self, path, audio, start=0.0, end=0.0, gain=0.0, anchor=0.0, scale=1.0, dx=0.0, dy=0.0,
                         category=""):

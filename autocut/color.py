@@ -1,0 +1,372 @@
+"""Jrector · Color: copia a cor de um clipe do DaVinci para o Premiere.
+
+O DaVinci exporta a cor do clipe (todos os nós da página Color) como LUT .cube; no Premiere o clipe selecionado
+ganha um Lumetri. O script do Premiere não carrega um arquivo LUT no Lumetri (o Look é só um índice do menu dos
+looks que ele conhece), então o último passo é do usuário: Criativo > Aparência > Procurar… e colar o caminho,
+que fica na área de transferência. Vai a cor inteira (curvas, qualifiers, janelas); não vão efeitos de imagem
+como desfoque, nitidez e grão.
+
+A prévia tem duas linhas, sempre com o LUT aplicado pelo ffmpeg (a cor exatamente como ela chega no Premiere):
+em cima, o clipe escolhido do DaVinci; embaixo, o clipe selecionado no Premiere com essa cor, como ele vai ficar
+(muda sozinha quando a seleção do Premiere muda).
+"""
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import tkinter as tk
+
+from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, RoundFrame, ThinScrollbar,
+                  info_icon, make_button, tr)
+
+LUT_FOLDER = "LUTs DaVinci"   # como o Downloader: ao lado do .prproj aberto; sem projeto salvo, em Documentos\Jrector
+LUT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Jrector", LUT_FOLDER)
+PREVIEW_DIR = os.path.join(tempfile.gettempdir(), "jrector_color")
+PREVIEW_H = 150   # altura de cada quadro da prévia (DaVinci em cima, Premiere embaixo)
+
+
+class Color:
+    def __init__(self, root, parent, host):
+        self.root, self.parent, self.host = root, parent, host
+        self.clips = []          # [{id, name, track, tc, current, path, mid}] da timeline do DaVinci
+        self.timeline = ""
+        self.last_path = ""
+        self.luts = {}           # id do clipe -> LUT já exportado (a prévia não exporta de novo)
+        self._rows = {}          # "dv"/"pr" -> PhotoImage ou texto (o Tk perde a imagem sem uma referência)
+        self._names = {}         # "dv"/"pr" -> nome do clipe mostrado
+        self._tokens = {}        # "dv"/"pr" -> pedido mais novo (descarta prévia velha que chegue depois)
+        self._pr_key = None      # (arquivo, quadro) do clipe do Premiere da última prévia
+        self._preview_for = None
+        self._busy = False
+        self.status = TStringVar(value="Abra o DaVinci (com a cor feita) e o Premiere, e clique em Atualizar.")
+        self._build()
+        self.root.after(1500, self._auto_refresh)
+        self.root.after(2000, self._watch_premiere)
+
+    # ---------- interface ----------
+    def _build(self):
+        r = self.parent
+        head = tk.Frame(r, bg=BG)
+        head.pack(fill="x", padx=16, pady=(12, 4))
+        tk.Label(head, text="Cor do DaVinci para o Premiere", bg=BG, fg=TEXT, font=(FONT, 13, "bold")).pack(side="left")
+        info_icon(head, "Escolha o clipe do DaVinci com a cor feita, selecione no Premiere o clipe que vai receber e "
+                        "clique em Copiar cor. O LUT fica na pasta “LUTs DaVinci” ao lado do projeto do Premiere "
+                        "(como o Downloader). O DaVinci exporta a cor como LUT (todos os nós da página Color: "
+                        "curvas, qualifiers, janelas; efeitos como desfoque e grão não vão) e o clipe do Premiere "
+                        "ganha um Lumetri. O Premiere não deixa o script carregar o LUT, então falta um clique: "
+                        "Lumetri > Criativo > Aparência > Procurar… e Ctrl+V no nome do arquivo (o caminho já "
+                        "fica copiado).", BG).pack(side="left", padx=6)
+        make_button(head, "Atualizar", self.refresh, small=True).pack(side="right")
+
+        box = RoundFrame(r, PANEL, radius=16, padx=12, pady=10, stretch=True)
+        box.pack(fill="both", expand=True, padx=16, pady=(6, 0))
+        f = box.inner
+        self.tl_label = tk.Label(f, text="CLIPES DO DAVINCI", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold"), anchor="w")
+        self.tl_label.pack(fill="x")
+        wrap = tk.Frame(f, bg=FIELD, highlightthickness=1, highlightbackground=BORDER)
+        wrap.pack(fill="x", pady=(6, 0))
+        self.listbox = tk.Listbox(wrap, bg=FIELD, fg=TEXT, selectbackground=ACCENT, selectforeground="white",
+                                  activestyle="none", relief="flat", highlightthickness=0, font=(FONT, 10),
+                                  exportselection=False, height=6)
+        sb = ThinScrollbar(wrap, self.listbox.yview, FIELD)
+        sb.configure(height=1)   # o Canvas da barra pediria ~260 px e esticaria a lista; ela acompanha a lista
+        self.listbox.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.listbox.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=4)
+        self.listbox.bind("<Double-Button-1>", lambda e: self.copy_color())
+        self.listbox.bind("<<ListboxSelect>>", lambda e: self.preview())
+
+        prow = tk.Frame(f, bg=PANEL)
+        prow.pack(fill="x", pady=(10, 0))
+        tk.Label(prow, text="PRÉVIA", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold")).pack(side="left")
+        make_button(prow, "Atualizar prévia", lambda: self.preview(fresh=True), small=True).pack(side="right")
+        self.canvas = tk.Canvas(f, bg=FIELD, highlightthickness=0, height=2 * (PREVIEW_H + 30))
+        self.canvas.pack(fill="both", expand=True, pady=(6, 0))
+        self.canvas.bind("<Configure>", lambda e: self._draw_preview())
+
+        steps = RoundFrame(r, PANEL, radius=16, padx=12, pady=10)
+        steps.pack(fill="x", padx=16, pady=(8, 0))
+        tk.Label(steps.inner, text="NO PREMIERE, DEPOIS DE COPIAR", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold"),
+                 anchor="w").pack(fill="x")
+        for n, text in enumerate(("Controles de efeito > Cor de Lumetri > Criativo > Aparência > Procurar…",
+                                  "Ctrl+V no nome do arquivo e Abrir (o caminho do LUT já está copiado)"), start=1):
+            tk.Label(steps.inner, text=f"{n}.  {tr(text)}", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w",
+                     justify="left", wraplength=560).pack(fill="x", pady=(4, 0))
+        self.path_label = tk.Label(steps.inner, text="", bg=PANEL, fg=MUTED, font=(FONT, 8), anchor="w",
+                                   justify="left", wraplength=560)
+        self.path_label.pack(fill="x", pady=(8, 0))
+        row = tk.Frame(steps.inner, bg=PANEL)
+        row.pack(fill="x", pady=(6, 0))
+        make_button(row, "Copiar caminho", self.copy_path, small=True).pack(side="right")
+        make_button(row, "Abrir pasta dos LUTs", self.open_folder, small=True).pack(side="right", padx=6)
+
+        foot = tk.Frame(r, bg=BG)
+        foot.pack(fill="x", padx=16, pady=(8, 12))
+        tk.Label(foot, textvariable=self.status, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                 wraplength=580).pack(fill="x", pady=(0, 6))
+        acts = tk.Frame(foot, bg=BG)
+        acts.pack(fill="x")
+        self.btn_copy = make_button(acts, "Copiar cor para o clipe selecionado no Premiere", self.copy_color,
+                                    primary=True)
+        self.btn_copy.pack(side="right")
+        make_button(acts, "Só exportar o LUT", lambda: self.copy_color(premiere=False)).pack(side="right", padx=8)
+
+    def _render(self):
+        self.listbox.delete(0, "end")
+        pick = None
+        for i, c in enumerate(self.clips):
+            mark = "  ◀ " + tr("cursor") if c["current"] else ""
+            self.listbox.insert("end", f"  {c['tc']}   V{c['track']}   {c['name']}{mark}")
+            if c["current"] and pick is None:
+                pick = i
+        if self.clips:
+            self.listbox.selection_set(pick or 0)
+            self.listbox.see(pick or 0)
+            self.preview()
+        self.tl_label.config(text=tr("CLIPES DO DAVINCI") + (f" · {self.timeline}" if self.timeline else ""))
+
+    def lut_folder(self):
+        """pasta dos LUTs: "LUTs DaVinci" ao lado do projeto do Premiere (como o Downloader) ou a de Documentos"""
+        project = self.host.download.premiere_project_path()
+        if project and os.path.isabs(project):
+            return os.path.join(os.path.dirname(project), LUT_FOLDER)
+        return LUT_DIR
+
+    # ---------- prévia ----------
+    def _selected(self):
+        sel = self.listbox.curselection()
+        return self.clips[sel[0]] if sel and sel[0] < len(self.clips) else None
+
+    def _premiere_clip(self):
+        """o clipe de vídeo selecionado no Premiere (arquivo e quadro do meio do trecho usado), ou None"""
+        snap = self.host.cut.premiere.snapshot()
+        for c in (snap or {}).get("clips") or []:
+            if c.get("kind") == "video" and c.get("selected") and c.get("path"):
+                return {"name": c.get("name") or os.path.basename(c["path"]), "path": c["path"],
+                        "mid": (float(c.get("in") or 0) + float(c.get("out") or 0)) / 2}
+        return None
+
+    def _watch_premiere(self):
+        """a seleção do Premiere mudou: refaz a linha de baixo da prévia com a cor do clipe escolhido"""
+        self.root.after(1500, self._watch_premiere)
+        clip = self._selected()
+        lut = self.luts.get(clip["id"]) if clip else None
+        if lut and os.path.exists(lut):
+            self._render_premiere(lut)
+
+    def _render_premiere(self, lut, force=False):
+        pc = self._premiere_clip()
+        key = (pc["path"], round(pc["mid"], 2), lut) if pc else None
+        if key == self._pr_key and not force:
+            return
+        self._pr_key = key
+        if pc is None:
+            self._names["pr"] = ""
+            self._set_row("pr", "Selecione um clipe no Premiere para ver como ele fica com essa cor.")
+            return
+        self._render_row("pr", pc, lut)
+
+    def preview(self, fresh=False):
+        """prévia do clipe escolhido. fresh: exporta o LUT de novo (a cor mudou no DaVinci)."""
+        clip, cut = self._selected(), self._resolve()
+        if not clip or not cut:
+            return
+        self._preview_for = clip["id"]
+        lut = self.luts.get(clip["id"])
+        if lut and os.path.exists(lut) and not fresh:
+            self._render_row("dv", clip, lut)
+            self._render_premiere(lut, force=True)
+            return
+        self._set_row("dv", "Gerando a prévia (o DaVinci exporta a cor do clipe)…")
+        self._set_row("pr", "")
+
+        def exported(res):
+            def apply():
+                if self._preview_for != clip["id"]:
+                    return
+                if not res.get("ok"):
+                    self._set_row("dv", res.get("error") or "O DaVinci não exportou o LUT.")
+                    return
+                self.luts[clip["id"]] = res["path"]
+                self._render_row("dv", clip, res["path"])
+                self._render_premiere(res["path"], force=True)
+            self.root.after(0, apply)
+        folder = self.lut_folder()
+        cut._resolve_jobs.put((lambda: cut.resolve.dv_export_lut(clip["id"], folder), exported))
+
+    def _render_row(self, row, clip, lut):
+        """um quadro do arquivo do clipe (no meio do trecho usado) com o LUT, pelo ffmpeg, fora da interface"""
+        self._names[row] = clip.get("name") or ""
+        if not clip.get("path") or not os.path.exists(clip["path"]):
+            self._set_row(row, "O arquivo do clipe não está acessível neste computador.")
+            return
+        try:
+            ffmpeg, _ = self.host.cut.tools()
+        except RuntimeError as e:
+            self._set_row(row, str(e))
+            return
+        token = object()
+        self._tokens[row] = token
+        self._set_row(row, "Gerando a prévia…")
+        # o filtro do ffmpeg não lida bem com ":" e espaços no caminho: o LUT vai com nome simples na pasta de trabalho
+        # (com a aba escondida o canvas ainda não tem largura: vale a da janela, menos as margens)
+        width = self.canvas.winfo_width() if self.canvas.winfo_ismapped() else self.root.winfo_width() - 64
+        scale = f"scale={max(160, width - 24)}:{PREVIEW_H}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+
+        def work():
+            os.makedirs(PREVIEW_DIR, exist_ok=True)
+            name = f"lut_{row}.cube"
+            shutil.copyfile(lut, os.path.join(PREVIEW_DIR, name))
+            out = os.path.join(PREVIEW_DIR, f"previa_{row}.png")
+            cmd = [ffmpeg, "-v", "error", "-y", "-ss", f"{clip.get('mid') or 0:.3f}", "-i", clip["path"],
+                   "-frames:v", "1", "-vf", f"lut3d=file={name},{scale}", out]
+            ok = subprocess.run(cmd, cwd=PREVIEW_DIR, capture_output=True,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
+
+            def show():
+                if self._tokens.get(row) is not token:
+                    return
+                if not ok or not os.path.exists(out):
+                    self._set_row(row, "O ffmpeg não conseguiu tirar o quadro do arquivo do clipe.")
+                    return
+                try:
+                    self._set_row(row, tk.PhotoImage(file=out))
+                except tk.TclError:
+                    self._set_row(row, "Não consegui abrir a prévia.")
+            self.root.after(0, show)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _set_row(self, row, content):
+        self._rows[row] = content
+        self._draw_preview()
+
+    def _draw_preview(self):
+        c = self.canvas
+        c.delete("all")
+        w = max(40, c.winfo_width())
+        y = 6
+        for row, label in (("dv", "DaVinci · {0}"), ("pr", "Premiere · {0} (como vai ficar)")):
+            name = self._names.get(row) or ""
+            c.create_text(12, y, text=tr(label.format(name) if name else label.split(" · ")[0]), anchor="nw",
+                          fill=MUTED, font=(FONT, 8, "bold"))
+            y += 18
+            content = self._rows.get(row)
+            if isinstance(content, tk.PhotoImage):
+                c.create_image(w // 2, y, image=content, anchor="n")
+            elif content:
+                c.create_text(w // 2, y + PREVIEW_H // 2, text=tr(content), fill=MUTED, font=(FONT, 9), width=w - 40)
+            y += PREVIEW_H + 12
+
+    # ---------- DaVinci ----------
+    def _resolve(self):
+        cut = self.host.cut
+        rs = getattr(cut, "_resolve_state", None)
+        if not rs or rs.get("error") or cut.resolve.resolve is None:
+            return None
+        return cut
+
+    def _auto_refresh(self):
+        """lista os clipes sozinho quando o DaVinci fica pronto (uma vez); depois, pelo botão Atualizar"""
+        if self.clips:
+            return
+        if self._resolve():
+            self.refresh(quiet=True)
+        else:
+            self.root.after(3000, self._auto_refresh)
+
+    def refresh(self, quiet=False):
+        cut = self._resolve()
+        if not cut:
+            if not quiet:
+                self.status.set("Abra o DaVinci com o projeto (o Jrector conecta sozinho em alguns segundos).")
+            return
+
+        def done(res):
+            def apply():
+                if not res.get("ok"):
+                    self.status.set(res.get("error") or "Não consegui ler a timeline do DaVinci.")
+                    return
+                self.clips, self.timeline = res.get("clips") or [], res.get("timeline") or ""
+                self._render()
+                self.status.set("Escolha o clipe do DaVinci, selecione o clipe no Premiere e clique em Copiar cor."
+                                if self.clips else "A timeline do DaVinci não tem clipes de vídeo.")
+            self.root.after(0, apply)
+        cut._resolve_jobs.put((cut.resolve.dv_color_clips, done))
+
+    # ---------- copiar ----------
+    def copy_color(self, premiere=True):
+        if self._busy:
+            return
+        cut = self._resolve()
+        if not cut:
+            self.status.set("Abra o DaVinci com o projeto (o Jrector conecta sozinho em alguns segundos).")
+            return
+        sel = self.listbox.curselection()
+        if not sel or sel[0] >= len(self.clips):
+            self.status.set("Escolha na lista o clipe do DaVinci com a cor.")
+            return
+        if premiere and not cut.premiere.connected():
+            self.status.set("Abra o Premiere com a extensão Jrector Link (ou use Só exportar o LUT).")
+            return
+        clip = self.clips[sel[0]]
+        self._busy = True
+        self.btn_copy.set_enabled(False)
+        self.status.set(f"Exportando a cor de “{clip['name']}” no DaVinci…")
+
+        def exported(res):
+            if not res.get("ok"):
+                return self.root.after(0, lambda: self._finish(res, None))
+            if not premiere:
+                return self.root.after(0, lambda: self._finish(res, None))
+
+            def lumetri():
+                out = cut.premiere.request({"cmd": "call", "fn": "autocutLumetriForLut", "job": {}}, timeout=60)
+                self.root.after(0, lambda: self._finish(res, out))
+            threading.Thread(target=lumetri, daemon=True).start()
+        folder = self.lut_folder()
+        cut._resolve_jobs.put((lambda: cut.resolve.dv_export_lut(clip["id"], folder), exported))
+
+    def _finish(self, res, premiere_res):
+        self._busy = False
+        self.btn_copy.set_enabled(True)
+        if not res.get("ok"):
+            self.status.set(res.get("error") or "O DaVinci não exportou o LUT.")
+            return
+        self.last_path = res["path"]
+        clip = self._selected()
+        if clip:   # a prévia usa o LUT novo (a cor pode ter mudado desde a última prévia)
+            self.luts[clip["id"]] = res["path"]
+            self._preview_for = clip["id"]
+            self._render_row("dv", clip, res["path"])
+            self._render_premiere(res["path"], force=True)
+        self.path_label.config(text=self.last_path)
+        self.copy_path(quiet=True)
+        if premiere_res is None:
+            self.status.set(f"✓ LUT de “{res['name']}” exportado e com o caminho copiado.")
+        elif not premiere_res.get("ok"):
+            self.status.set(f"LUT de “{res['name']}” exportado (caminho copiado), mas no Premiere: "
+                            + (premiere_res.get("error") or "não deu para pôr o Lumetri."))
+        else:
+            how = (f"Lumetri adicionado em {premiere_res['added']} clipe(s)" if premiere_res.get("added")
+                   else "o clipe já tinha Lumetri")
+            self.status.set(f"✓ Cor de “{res['name']}” pronta: {how}. Agora no Premiere: Criativo > Aparência > "
+                            "Procurar… e Ctrl+V.")
+
+    def copy_path(self, quiet=False):
+        if not self.last_path:
+            if not quiet:
+                self.status.set("Copie uma cor primeiro.")
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.last_path)
+        if not quiet:
+            self.status.set("Caminho do LUT copiado.")
+
+    def open_folder(self):
+        if self.last_path and os.path.exists(self.last_path):
+            subprocess.Popen(["explorer", "/select,", self.last_path])
+        else:
+            folder = self.lut_folder()
+            os.makedirs(folder, exist_ok=True)
+            subprocess.Popen(["explorer", folder])
