@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from . import finder, i18n, paths, settings, tray
+from . import finder, i18n, paths, settings, tray, updater
 from .capmarker import CapMarker
 from .ramp import Ramp
 from .color import Color
@@ -129,9 +129,14 @@ class Jrector:
             None,
             ("Configurações…", lambda: root.after(0, lambda: SettingsDialog(self))),
             ("Pasta de dados…", lambda: root.after(0, lambda: DataDirDialog(self))),
+            ("Procurar atualizações", lambda: root.after(0, lambda: self.check_updates(manual=True))),
             ("Sair do Jrector", lambda: root.after(0, self.quit)),
         ])
         self.tray.menu = [(tr(e[0]), e[1]) if e else None for e in self.tray.menu]   # o menu é nativo do Windows
+        # atualização: confere logo depois de abrir e a cada 6 horas
+        self._update_busy, self._update_declined = False, None
+        root.after(20000, self._auto_update)
+        root.after(5000, lambda: threading.Thread(target=updater.cleanup, daemon=True).start())
         self.tray.start()
         # alça para redimensionar no canto de baixo (a janela não tem mais borda do Windows)
         grip = tk.Canvas(root, width=14, height=14, bg=BG, highlightthickness=0, cursor="size_nw_se")
@@ -228,6 +233,38 @@ class Jrector:
         self.tray.stop()
         self.root.destroy()
 
+    # ---------- atualização automática ----------
+    def _auto_update(self):
+        self.root.after(6 * 3600 * 1000, self._auto_update)
+        self.check_updates(manual=False)
+
+    def check_updates(self, manual=False):
+        if self._update_busy:
+            return
+        self._update_busy = True
+
+        def work():
+            try:
+                info, err = updater.latest(), None
+            except Exception as e:  # noqa: BLE001 - sem internet, GitHub fora…: tenta de novo mais tarde
+                info, err = None, str(e)
+            self.root.after(0, lambda: self._update_checked(info, err, manual))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_checked(self, info, err, manual):
+        self._update_busy = False
+        if err:
+            if manual:
+                messagebox.showinfo("Jrector", f"Não deu para procurar atualizações agora.\n\n{err}")
+            return
+        if not updater.is_newer(info):
+            if manual:
+                messagebox.showinfo("Jrector", f"Você já está com a versão mais nova do Jrector ({VERSION}).")
+            return
+        if not manual and self._update_declined == info["version"]:
+            return   # já disse "Depois" para esta versão: pergunta de novo só na próxima vez que abrir
+        UpdateDialog(self, info)
+
     def _migrate_startup(self):
         """quem usava 'iniciar com o Windows' no antigo Finder passa a iniciar o Jrector"""
         if os.path.exists(finder.OLD_STARTUP_LNK):
@@ -237,6 +274,95 @@ class Jrector:
                 return
             self.effects.startup.set(True)
             self.effects._toggle_startup()
+
+
+class UpdateDialog:
+    """"Jrector X disponível, atualizar agora?": baixa o instalador, abre no modo atualização e fecha o Jrector."""
+
+    def __init__(self, app, info):
+        self.app, self.info, self.cancel = app, info, False
+        root = app.root
+        self.win = w = tk.Toplevel(root)
+        w.title("Atualização do Jrector")
+        w.configure(bg=BG)
+        w.resizable(False, False)
+        w.attributes("-topmost", True)
+        f = tk.Frame(w, bg=BG)
+        f.pack(fill="both", expand=True, padx=22, pady=18)
+        tk.Frame(f, bg=BG, width=440, height=0).pack()   # largura fixa: as novidades quebram linha dentro dela
+        tk.Label(f, text=f"Jrector {info['version']} disponível", bg=BG, fg=TEXT, font=(FONT, 14, "bold"),
+                 anchor="w").pack(fill="x")
+        tk.Label(f, text=f"Você está com a versão {VERSION}.", bg=BG, fg=MUTED, font=(FONT, 9),
+                 anchor="w").pack(fill="x", pady=(2, 0))
+        notes = info.get("notes") or ""
+        if notes:
+            box = RoundFrame(f, CARD, radius=12, padx=12, pady=10)
+            box.pack(fill="x", pady=(12, 0))
+            tk.Label(box.inner, text=notes[:700] + ("…" if len(notes) > 700 else ""), bg=CARD, fg=TEXT,
+                     font=(FONT, 9), justify="left", anchor="w", wraplength=400).pack(fill="x")
+        self.bar = ProgressBar(f, BG)
+        self.status = tk.Label(f, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.row = row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(16, 0))
+        self.btn = make_button(row, "Atualizar agora", self.start, primary=True)
+        self.btn.pack(side="right")
+        self.btn_later = make_button(row, "Depois", self.later)
+        self.btn_later.pack(side="right", padx=8)
+        w.protocol("WM_DELETE_WINDOW", self.later)
+        w.update_idletasks()
+        if root.winfo_viewable():
+            x = root.winfo_x() + (root.winfo_width() - w.winfo_reqwidth()) // 2
+            y = root.winfo_y() + 120
+        else:
+            x = (w.winfo_screenwidth() - w.winfo_reqwidth()) // 2
+            y = (w.winfo_screenheight() - w.winfo_reqheight()) // 3
+        w.geometry(f"+{max(0, x)}+{max(0, y)}")
+        w.focus_force()
+
+    def later(self):
+        self.cancel = True
+        self.app._update_declined = self.info["version"]
+        self.win.destroy()
+
+    def start(self):
+        if not updater.install_dir():
+            messagebox.showinfo("Jrector", "Este Jrector está rodando sem instalar (modo de desenvolvimento): "
+                                        "use o instalador.", parent=self.win)
+            return
+        self.btn.set_enabled(False)
+        self.bar.pack(fill="x", pady=(14, 4), before=self.row)
+        self.status.pack(fill="x", before=self.row)
+        self.status.config(text="Baixando a atualização…")
+
+        def ui(fn):
+            self.app.root.after(0, fn)
+
+        def work():
+            try:
+                path = updater.download(self.info, progress=lambda v: ui(lambda: self._progress(v)),
+                                        cancelled=lambda: self.cancel)
+            except Exception as e:  # noqa: BLE001
+                msg = str(e)
+                ui(lambda: self._failed(msg))
+                return
+            ui(lambda: self._install(path))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _progress(self, v):
+        self.bar.set(v)
+        self.status.config(text=f"Baixando a atualização… {v * 100:.0f}%")
+
+    def _failed(self, msg):
+        if self.cancel:
+            return
+        self.btn.set_enabled(True)
+        self.status.config(text="Não deu para baixar: " + msg)
+
+    def _install(self, path):
+        self.status.config(text="Instalando… o Jrector fecha e abre de novo sozinho.")
+        self.app.root.update()
+        updater.run_installer(path)
+        self.app.quit()
 
 
 class DataDirDialog:
@@ -293,7 +419,7 @@ class DataDirDialog:
         if paths.same(new, paths.DATA_DIR):
             self.win.destroy()
             return
-        why = paths.problem(new, paths.DATA_DIR, os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else "")
+        why = paths.problem(new, paths.DATA_DIR, updater.install_dir())
         if why:
             messagebox.showwarning("Jrector", why, parent=self.win)
             return

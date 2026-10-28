@@ -308,12 +308,89 @@ class Setup:
                     primary=True).pack(side="right", padx=(0, 8))
 
 
+class Updating:
+    """Modo atualização (aberto pelo próprio Jrector): espera ele fechar, instala por cima e abre de novo."""
+
+    def __init__(self, root, target, pid):
+        self.root, self.target, self.pid = root, target, pid
+        root.title("Atualizando o Jrector")
+        root.configure(bg=BG)
+        root.resizable(False, False)
+        try:
+            root.iconbitmap(default=os.path.join(ASSETS, "icon.ico"))
+        except tk.TclError:
+            pass
+        k = max(1.0, root.winfo_fpixels("1i") / 96)
+        root.geometry(f"{int(420 * k)}x{int(150 * k)}")
+        f = tk.Frame(root, bg=BG)
+        f.pack(fill="both", expand=True, padx=22, pady=18)
+        tk.Label(f, text=f"Atualizando o Jrector para a versão {VERSION}", bg=BG, fg=TEXT,
+                 font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
+        self.status = tk.Label(f, text="Esperando o Jrector fechar…", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.status.pack(fill="x", pady=(8, 6))
+        self.bar = ProgressBar(f, BG)
+        self.bar.pack(fill="x")
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def _wait_closed(self):
+        import ctypes
+        import time
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x00100000, False, int(self.pid or 0))   # SYNCHRONIZE
+        if h:
+            k32.WaitForSingleObject(h, 20000)
+            k32.CloseHandle(h)
+        for _ in range(20):   # algum Jrector ainda aberto (outra janela, travado): fecha
+            if EXE[:-4] not in running_apps():
+                return
+            subprocess.run(["taskkill", "/IM", EXE, "/F"], capture_output=True, creationflags=0x08000000)
+            time.sleep(0.5)
+
+    def work(self):
+        def ui(fn):
+            self.root.after(0, fn)
+        try:
+            self._wait_closed()
+            install(self.target, os.path.exists(os.path.join(DESKTOP, "Jrector.lnk")),
+                    os.path.exists(os.path.join(STARTUP, "Jrector.lnk")),
+                    progress=lambda v: ui(lambda: self.bar.set(v)),
+                    status=lambda s: ui(lambda: self.status.config(text=s)))
+            subprocess.Popen([os.path.join(self.target, EXE)], cwd=self.target)
+            ui(self.root.destroy)
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            ui(lambda: (messagebox.showerror("Atualizando o Jrector", f"Não foi possível atualizar: {msg}\n\n"
+                                                                   "Rode o instalador de novo manualmente."),
+                        self.root.destroy()))
+
+
+def installed_dir():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APP_KEY) as key:
+            return winreg.QueryValueEx(key, "InstallLocation")[0]
+    except OSError:
+        return DEFAULT_DIR
+
+
 def main():
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):
         pass
+    if "--update" in sys.argv:   # Jrector-Setup.exe --update <pasta> <pid do Jrector>
+        args = sys.argv[sys.argv.index("--update") + 1:]
+        target = args[0] if args and args[0] else installed_dir()
+        pid = args[1] if len(args) > 1 else 0
+        try:
+            import pyi_splash
+            pyi_splash.close()
+        except ImportError:
+            pass
+        root = tk.Tk()
+        Updating(root, target, pid)
+        root.mainloop()
+        return
     try:  # fecha a tela de abertura do PyInstaller, se houver
         import pyi_splash
         pyi_splash.close()
