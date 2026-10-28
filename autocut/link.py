@@ -1018,6 +1018,159 @@ class ResolveLink:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
+    # ---------- Color: a cor do DaVinci vai para o Premiere como LUT ----------
+    @staticmethod
+    def _tc(frame, fps):
+        f = int(frame)
+        return f"{f // (3600 * fps):02d}:{f // (60 * fps) % 60:02d}:{f // fps % 60:02d}:{f % fps:02d}"
+
+    def dv_color_clips(self):
+        """Clipes de vídeo da timeline atual (de qual copiar a cor); o que está sob o cursor vem marcado."""
+        try:
+            tl = self.resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
+            if tl is None:
+                return {"ok": False, "error": "Nenhuma timeline aberta no DaVinci."}
+            fps = int(round(float(tl.GetSetting("timelineFrameRate") or 24)))
+            cur = tl.GetCurrentVideoItem() or self._item_at_playhead(tl)
+            cur_id = cur.GetUniqueId() if cur else None
+            clips = []
+            for t in range(1, tl.GetTrackCount("video") + 1):
+                for it in tl.GetItemListInTrack("video", t) or []:
+                    mpi = it.GetMediaPoolItem()
+                    if mpi is None:   # títulos, geradores: sem cor de câmera para copiar
+                        continue
+                    # quadro do meio do trecho usado, em segundos da mídia (a prévia tira o quadro do arquivo bruto)
+                    try:
+                        src_fps = float(mpi.GetClipProperty("FPS") or fps)
+                        mid = (float(it.GetSourceStartFrame()) + float(it.GetSourceEndFrame())) / 2 / src_fps
+                    except (TypeError, ValueError):
+                        mid = 0.0
+                    clips.append({"id": it.GetUniqueId(), "name": it.GetName(), "track": t,
+                                  "tc": self._tc(it.GetStart(), fps), "current": it.GetUniqueId() == cur_id,
+                                  "path": mpi.GetClipProperty("File Path") or "", "mid": mid})
+            clips.sort(key=lambda c: (c["tc"], c["track"]))
+            return {"ok": True, "timeline": tl.GetName(), "clips": clips}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    LUT_POINTS, LUT_BLOCK = 33, 6   # LUT de 33 pontos por canal; cada cor num bloco de 6x6 px na imagem de cores
+
+    def dv_export_lut(self, clip_id, folder):
+        """Cor de um clipe como LUT .cube de 33 pontos, fiel ao que o DaVinci mostra.
+
+        O "exportar LUT" do DaVinci deixa de fora efeitos OFX (ex.: Color Space Transform) e a cor sai diferente.
+        Por isso o LUT é renderizado: uma imagem com as 33³ cores recebe a grade do clipe (.drx) numa timeline
+        temporária, o DaVinci exporta o quadro e cada cor processada vira um ponto do LUT. Entra tudo o que é cor;
+        o que depende da posição na imagem (janelas, máscaras, desfoque) não cabe em LUT nenhum.
+        Se der errado, usa o ExportLUT do DaVinci. A página, a timeline e o cursor voltam como estavam."""
+        try:
+            project = self.resolve.GetProjectManager().GetCurrentProject()
+            tl = project.GetCurrentTimeline()
+            if tl is None:
+                return {"ok": False, "error": "Nenhuma timeline aberta no DaVinci."}
+            item = None
+            for t in range(1, tl.GetTrackCount("video") + 1):
+                for it in tl.GetItemListInTrack("video", t) or []:
+                    if it.GetUniqueId() == clip_id:
+                        item = it
+            if item is None:
+                return {"ok": False, "error": "O clipe não está mais na timeline do DaVinci: atualize a lista."}
+            fps = int(round(float(tl.GetSetting("timelineFrameRate") or 24)))
+            stem = f"{tl.GetName()} - {os.path.splitext(item.GetName())[0]} {self._tc(item.GetStart(), fps)}"
+            stem = "".join(ch for ch in stem.replace(":", "-") if ch not in '\\/:*?"<>|').strip()
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, stem + ".cube")
+            if os.path.exists(path):
+                os.remove(path)
+            page, tc0 = self.resolve.GetCurrentPage(), tl.GetCurrentTimecode()
+            try:
+                ok, how = self._render_lut(project, tl, item, fps, path), "render"
+            except Exception:  # noqa: BLE001 - qualquer falha: o LUT do próprio DaVinci, menos fiel
+                ok = False
+            finally:
+                project.SetCurrentTimeline(tl)
+                tl.SetCurrentTimecode(tc0)
+            if not ok:
+                how = "export"
+                if self.resolve.GetCurrentPage() != "color":
+                    self.resolve.OpenPage("color")
+                ok = item.ExportLUT(self.resolve.EXPORT_LUT_33PTCUBE, path)
+            if page and self.resolve.GetCurrentPage() != page:
+                self.resolve.OpenPage(page)
+            if not ok or not os.path.exists(path):
+                return {"ok": False, "error": "O DaVinci não exportou o LUT desse clipe."}
+            return {"ok": True, "path": path, "name": item.GetName(), "how": how}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def _render_lut(self, project, tl, item, fps, path):
+        import tempfile
+        import time
+        import numpy as np
+        from PIL import Image
+        n, b = self.LUT_POINTS, self.LUT_BLOCK
+        w = int(project.GetSetting("timelineResolutionWidth") or 1920)
+        h = int(project.GetSetting("timelineResolutionHeight") or 1080)
+        cols, rows = w // b, h // b
+        if cols * rows < n ** 3:
+            return False
+        work = tempfile.mkdtemp(prefix="jrector_lut_")
+        # imagem com as n³ cores: r varia mais rápido, depois g, depois b; cada cor num bloco bxb
+        idx = np.arange(n ** 3)
+        levels = np.round(np.stack([idx % n, (idx // n) % n, idx // (n * n)], axis=1) * 255.0 / (n - 1)).astype(np.uint8)
+        ys, xs = np.divmod(idx, cols)
+        blocks = np.zeros((rows, b, cols, b, 3), np.uint8)
+        blocks[ys, :, xs, :] = levels[:, None, None, :]
+        img = np.zeros((h, w, 3), np.uint8)   # do tamanho da timeline: o quadro sai sem redimensionar
+        img[:rows * b, :cols * b] = blocks.reshape(rows * b, cols * b, 3)
+        cores = os.path.join(work, "jrector_cores.png")
+        Image.fromarray(img).save(cores)
+        # a grade do clipe como .drx: still da galeria com o cursor sobre o clipe (apagado em seguida)
+        self.resolve.OpenPage("color")
+        tl.SetCurrentTimecode(self._tc(item.GetStart() + item.GetDuration() // 2, fps))
+        time.sleep(0.5)
+        still = tl.GrabStill()
+        if not still:
+            return False
+        album = project.GetGallery().GetCurrentStillAlbum()
+        album.ExportStills([still], work, "grade", "drx")
+        album.DeleteStills([still])
+        drx = next((os.path.join(work, f) for f in os.listdir(work) if f.lower().endswith(".drx")), None)
+        if not drx:
+            return False
+        pool = project.GetMediaPool()
+        current, folder, tmp = pool.GetCurrentFolder(), pool.AddSubFolder(pool.GetRootFolder(), "(Jrector temp)"), None
+        try:
+            pool.SetCurrentFolder(folder)
+            got = pool.ImportMedia([cores]) or []
+            if not got:
+                return False
+            tmp = pool.CreateTimelineFromClips("(Jrector cores)", [got[0]])
+            project.SetCurrentTimeline(tmp)
+            target = (tmp.GetItemListInTrack("video", 1) or [None])[0]
+            if target is None or not target.GetNodeGraph().ApplyGradeFromDRX(drx, 0):
+                return False
+            time.sleep(0.5)
+            frame = os.path.join(work, "cores_gradeadas.png")
+            if not project.ExportCurrentFrameAsStill(frame) or not os.path.exists(frame):
+                return False
+        finally:
+            project.SetCurrentTimeline(tl)
+            if tmp:
+                pool.DeleteTimelines([tmp])
+            pool.DeleteFolders([folder])
+            pool.SetCurrentFolder(current)
+        g = np.asarray(Image.open(frame).convert("RGB"), np.float64)
+        if g.shape[0] < rows * b or g.shape[1] < cols * b:
+            return False
+        c = b // 2   # o centro de cada bloco (2x2 px), longe da borda com o vizinho
+        cy, cx = ys * b + c, xs * b + c
+        rgb = (g[cy - 1, cx - 1] + g[cy - 1, cx] + g[cy, cx - 1] + g[cy, cx]) / 4 / 255.0
+        with open(path, "w", encoding="ascii") as fh:
+            fh.write(f'TITLE "Jrector - {os.path.splitext(item.GetName())[0]}"\nLUT_3D_SIZE {n}\n')
+            fh.writelines(f"{v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n" for v in rgb)
+        return True
+
     # ---------- Galeria no DaVinci (SFX e mídia) ----------
     def dv_insert_media(self, path, audio, start=0.0, end=0.0, gain=0.0, anchor=0.0, scale=1.0, dx=0.0, dy=0.0,
                         category=""):

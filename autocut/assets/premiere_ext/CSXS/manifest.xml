@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.jhsperandio.jrectorlink" ExtensionBundleVersion="1.10.9"
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.jhsperandio.jrectorlink" ExtensionBundleVersion="1.11.0"
                    ExtensionBundleName="Jrector Link" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.jhsperandio.jrectorlink.background" Version="1.10.9" />
-    <Extension Id="com.jhsperandio.jrectorlink.panel" Version="1.10.9" />
+    <Extension Id="com.jhsperandio.jrectorlink.background" Version="1.11.0" />
+    <Extension Id="com.jhsperandio.jrectorlink.panel" Version="1.11.0" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

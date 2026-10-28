@@ -14,6 +14,7 @@ Criado por **Jhsperandio**. Uso pessoal: não há releases públicas nem atualiz
 | ⚑ **CapMarker** | Marca os capítulos do vídeo na timeline, com uma cor por capítulo, opcionalmente alinhados ao roteiro. |
 | ∿ **SpeedRamp** | Editor de curvas (estilo Easify) que aplica a curva nos keyframes do clipe selecionado. |
 | ▦ **Galeria** | Biblioteca de presets (SFX, MOGRTs, vídeos, zooms, transições e camadas de ajuste) ligada à pasta **"Jrector Galeria"** do projeto. |
+| ◐ **Color** | Copia a cor de um clipe do DaVinci para o Premiere: a cor vira um LUT renderizado pelo próprio DaVinci, fiel ao que ele mostra (na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere), a prévia mostra o clipe do DaVinci com a cor e, embaixo, o clipe selecionado no Premiere como vai ficar; o clipe do Premiere ganha um Lumetri. Falta só escolher o LUT em Lumetri > Criativo > Aparência > Procurar… (o caminho já fica copiado). |
 
 ## Configurações
 
@@ -41,15 +42,25 @@ O Jrector foi separado do Jcut para os dois poderem ficar instalados na mesma m�
 
 Os dados não são compartilhados: o Jrector começa com as configurações padrão. Para levar as do Jcut, copie o conteúdo de `%APPDATA%\AutoCut` para `%APPDATA%\Jrector` com os dois fechados. Os presets da Galeria precisam estar numa pasta **"Jrector Galeria"** ao lado do projeto (renomeie ou copie a "Jcut Galeria").
 
-## A extensão Jrector Link não é assinada
+## Assinatura da extensão Jrector Link
 
-A extensão mudou de nome, de ID e de portas, então a assinatura do Jcut Link não vale para ela. O Premiere só carrega extensões sem assinatura com o modo de depuração do CEP ligado. Rode uma vez (de CSXS.9 a CSXS.12 cobre o Premiere 2020 em diante):
+O Premiere 26.5 em diante recusa extensões sem assinatura **mesmo com o modo de depuração do CEP ligado** (o `CEP12-PPRO.log`, na pasta temporária, mostra "Signature verification failed"). Por isso a Jrector Link é assinada, com um certificado autoassinado próprio (`CN=Joao Henrique Sperandio`, válido até 2036). O `.p12` e a senha ficam fora do git.
+
+- **Ferramenta:** o `ZXPSignCmd.exe` da Adobe, de [Adobe-CEP/CEP-Resources › ZXPSignCMD › 4.1.103 › win64](https://github.com/Adobe-CEP/CEP-Resources/tree/master/ZXPSignCMD/4.1.103/win64). Em *Propriedades > Assinaturas Digitais*, o arquivo tem que mostrar a Adobe Inc.
+- **Certificado novo** (só se perder o atual ou a senha): a senha é pedida na hora e não aparece na tela.
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File build\new_cert.ps1 -Out C:\caminho\jrector-link.p12 -ZXPSignCmd C:\caminho\ZXPSignCmd.exe
+  ```
+- **Assinar de novo** sempre que mudar o `host.jsx`, o `index.html` ou o `manifest.xml` (suba antes a versão no `CSXS\manifest.xml`). Também pede a senha na hora e grava a assinatura em `autocut\assets\premiere_ext\META-INF`, que vai para o git:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File build\sign_extension.ps1 -Cert C:\caminho\jrector-link.p12 -ZXPSignCmd C:\caminho\ZXPSignCmd.exe
+  ```
+
+O modo de depuração do CEP ainda ajuda no Premiere 2025 e anteriores, enquanto você mexe na extensão:
 
 ```powershell
-9..12 | ForEach-Object { reg add "HKCU\Software\Adobe\CSXS.$_" /v PlayerDebugMode /t REG_SZ /d 1 /f }
+9..14 | ForEach-Object { reg add "HKCU\Software\Adobe\CSXS.$_" /v PlayerDebugMode /t REG_SZ /d 1 /f }
 ```
-
-Reinicie o Premiere depois. Se um dia quiser assinar, o `build\sign_extension.ps1` faz isso com o seu certificado (`$env:JRECTOR_CERT_PASSWORD` com a senha).
 
 ## Instalação
 

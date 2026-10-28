@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox
 from . import finder, i18n, paths, settings, tray
 from .capmarker import CapMarker
 from .ramp import Ramp
+from .color import Color
 from .gallery import Gallery
 from .app import (G, ON_FG, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
                   THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
@@ -18,7 +19,7 @@ from .downloader import Downloader, ProgressBar
 from .version import VERSION
 
 STATE_FILE = os.path.join(paths.DATA_DIR, "jrector.json")
-TABS = (("cut", "✂  Autocut"), ("download", "↓  Downloader"), ("effects", "✦  Finder"), ("chapters", "⚑  CapMarker"), ("ramp", "∿  SpeedRamp"), ("gallery", "▦  Galeria"))
+TABS = (("cut", "✂  Autocut"), ("download", "↓  Downloader"), ("effects", "✦  Finder"), ("chapters", "⚑  CapMarker"), ("ramp", "∿  SpeedRamp"), ("gallery", "▦  Galeria"), ("color", "◐  Color"))
 CLOSE_HOVER = "#c42b1c"
 
 user32 = ctypes.windll.user32
@@ -92,7 +93,7 @@ class Jrector:
         bar.pack(side="left", fill="x", expand=True, padx=(16, 0))
         self.tab_buttons, self.pages = {}, {}
         for col, (key, label) in enumerate(TABS):
-            bar.inner.columnconfigure(col, weight=1, uniform="tab")
+            bar.inner.columnconfigure(col, weight=1)   # cada aba do tamanho do nome (com 7, iguais cortava os nomes)
             b = make_button(bar.inner, label, lambda k=key: self.show(k), small=True)
             b.grid(row=0, column=col, sticky="ew", padx=1)
             self.tab_buttons[key] = b
@@ -105,6 +106,7 @@ class Jrector:
         self.chapters = CapMarker(root, self.pages["chapters"], self)
         self.ramp = Ramp(root, self.pages["ramp"], self)
         self.gallery = Gallery(root, self.pages["gallery"], self)
+        self.color = Color(root, self.pages["color"], self)
         self.effects._rebuild_items()   # presets da Galeria entram no buscador e nos atalhos
         self._migrate_startup()
 
@@ -121,6 +123,7 @@ class Jrector:
             ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
             ("SpeedRamp", lambda: root.after(0, lambda: self.show_window("ramp"))),
             ("Galeria", lambda: root.after(0, lambda: self.show_window("gallery"))),
+            ("Color", lambda: root.after(0, lambda: self.show_window("color"))),
             ("Buscar efeito  (" + self.effects.hotkey_combo["label"] + ")",
              lambda: root.after(0, self.effects.show_popup)),
             None,
