@@ -648,7 +648,10 @@
 "O projeto do Premiere mudou.": "El proyecto de Premiere cambió.",
 "O Premiere não reabriu o projeto.": "Premiere no volvió a abrir el proyecto.",
 "A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "La vista previa aún está generando el LUT de este clip: espera un momento y haz clic de nuevo.",
-"O clipe selecionado ganha um Cor de Lumetri e o caminho do LUT vai para a área de transferência (o projeto continua aberto)": "El clip seleccionado recibe un Color de Lumetri y la ruta del LUT va al portapapeles (el proyecto sigue abierto)",
-"No Premiere: Cor de Lumetri > Correção básica > LUT de entrada > Procurar…, Ctrl+V e Enter": "En Premiere: Color de Lumetri > Corrección básica > LUT de entrada > Examinar…, Ctrl+V y Enter",
-"✓ Cor de “{0}” pronta: {1}. Agora no Premiere: Correção básica > LUT de entrada > Procurar…, Ctrl+V e Enter.": "✓ Color de “{0}” listo: {1}. Ahora en Premiere: Corrección básica > LUT de entrada > Examinar…, Ctrl+V y Enter."
+"O clipe selecionado ganha um Cor de Lumetri (o projeto continua aberto)": "El clip seleccionado recibe un Color de Lumetri (el proyecto sigue abierto)",
+"No Premiere, clique em Cor de Lumetri > Correção básica > LUT de entrada > Procurar…: o Jrector escolhe o LUT e abre sozinho": "En Premiere, haz clic en Color de Lumetri > Corrección básica > LUT de entrada > Examinar…: Jrector elige el LUT y lo abre",
+"✓ Cor de “{0}” pronta: {1}. Agora no Premiere: Correção básica > LUT de entrada > Procurar… (o Jrector escolhe o LUT sozinho).": "✓ Color de “{0}” listo: {1}. Ahora en Premiere: Corrección básica > LUT de entrada > Examinar… (Jrector elige el LUT).",
+"✓ LUT de “{0}” aplicado no Lumetri do Premiere.": "✓ LUT de “{0}” aplicado en el Lumetri de Premiere.",
+"Não consegui preencher a janela do Procurar…: o caminho do LUT está copiado, é só Ctrl+V e Enter.": "No pude completar la ventana de Examinar…: la ruta del LUT está copiada, solo Ctrl+V y Enter.",
+"O Procurar… não abriu a tempo. Clique em Copiar cor de novo ou cole o caminho (Ctrl+V) no Procurar….": "Examinar… no se abrió a tiempo. Haz clic en Copiar color de nuevo o pega la ruta (Ctrl+V) en Examinar…."
 }

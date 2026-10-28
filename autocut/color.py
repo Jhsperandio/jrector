@@ -1,9 +1,10 @@
 """Jrector · Color: copia a cor de um clipe do DaVinci para o Premiere.
 
 A cor do clipe vira um LUT .cube renderizado pelo próprio DaVinci (ResolveLink.dv_export_lut); no Premiere o
-clipe selecionado ganha um Lumetri e o caminho do LUT vai para a área de transferência: o script do Premiere não
-carrega um arquivo LUT no Lumetri (o caminho entra, a imagem não muda), então o LUT entra colando o caminho em
-LUT de entrada > Procurar…, sem fechar o projeto. Vai tudo o que é cor (inclusive OFX); não vai o que depende da
+clipe selecionado ganha um Lumetri: o script do Premiere não carrega um arquivo LUT no Lumetri (o caminho entra, a
+imagem não muda), então o LUT entra pelo LUT de entrada > Procurar… do Premiere, sem fechar o projeto. Depois do
+Copiar cor, o Jrector preenche sozinho essa janela com o LUT e clica em Abrir (filedialog); o caminho também fica na
+área de transferência. Vai tudo o que é cor (inclusive OFX); não vai o que depende da
 posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão.
 
 A prévia tem duas linhas, sempre com o LUT aplicado pelo ffmpeg (a cor exatamente como ela chega no Premiere):
@@ -18,6 +19,7 @@ import threading
 import time
 import tkinter as tk
 
+from . import filedialog
 from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, RoundFrame, ThinScrollbar,
                   info_icon, make_button, tr)
 
@@ -43,6 +45,7 @@ class Color:
         self._preview_for = None
         self._exporting = set()  # clipes com o LUT sendo gerado agora (a cópia espera, para não exportar duas vezes)
         self._busy = False
+        self._filler = filedialog.Filler()   # preenche o Procurar… do Lumetri com o LUT copiado
         self.status = TStringVar(value="Abra o DaVinci (com a cor feita) e o Premiere, e clique em Atualizar.")
         self._build()
         self.root.after(1500, self._auto_refresh)
@@ -93,10 +96,9 @@ class Color:
         steps.pack(fill="x", padx=16, pady=(8, 0))
         tk.Label(steps.inner, text="NO PREMIERE, AO COPIAR", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold"),
                  anchor="w").pack(fill="x")
-        for n, text in enumerate(("O clipe selecionado ganha um Cor de Lumetri e o caminho do LUT vai para a área "
-                                  "de transferência (o projeto continua aberto)",
-                                  "No Premiere: Cor de Lumetri > Correção básica > LUT de entrada > Procurar…, "
-                                  "Ctrl+V e Enter"),
+        for n, text in enumerate(("O clipe selecionado ganha um Cor de Lumetri (o projeto continua aberto)",
+                                  "No Premiere, clique em Cor de Lumetri > Correção básica > LUT de entrada > "
+                                  "Procurar…: o Jrector escolhe o LUT e abre sozinho"),
                                  start=1):
             tk.Label(steps.inner, text=f"{n}.  {tr(text)}", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w",
                      justify="left", wraplength=560).pack(fill="x", pady=(4, 0))
@@ -480,7 +482,20 @@ class Color:
             how = (f"Lumetri adicionado em {premiere_res['added']} clipe(s)" if premiere_res.get("added")
                    else "o clipe já tinha Lumetri")
             self.status.set(f"✓ Cor de “{res['name']}” pronta: {how}. Agora no Premiere: Correção básica > "
-                            "LUT de entrada > Procurar…, Ctrl+V e Enter.")
+                            "LUT de entrada > Procurar… (o Jrector escolhe o LUT sozinho).")
+            name = res["name"]
+            self._filler.start(os.path.abspath(res["path"]), timeout=180,
+                               done=lambda ok: self.root.after(0, lambda: self._filled(name, ok)))
+
+    def _filled(self, name, ok):
+        if ok:
+            self.status.set(f"✓ LUT de “{name}” aplicado no Lumetri do Premiere.")
+        elif ok is False:
+            self.status.set("Não consegui preencher a janela do Procurar…: o caminho do LUT está copiado, é só "
+                            "Ctrl+V e Enter.")
+        else:
+            self.status.set("O Procurar… não abriu a tempo. Clique em Copiar cor de novo ou cole o caminho "
+                            "(Ctrl+V) no Procurar….")
 
     def copy_path(self, quiet=False):
         if not self.last_path:
