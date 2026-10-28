@@ -1,10 +1,10 @@
 """Jrector · Color: copia a cor de um clipe do DaVinci para o Premiere.
 
 A cor do clipe vira um LUT .cube renderizado pelo próprio DaVinci (ResolveLink.dv_export_lut); no Premiere o
-clipe selecionado ganha um Lumetri com esse LUT de entrada. O script do Premiere não carrega um arquivo LUT no
-Lumetri (o caminho entra, a imagem não muda), então o Jrector marca os clipes, salva e fecha o projeto, grava o LUT
-no .prproj (prproj_lut) e reabre. Vai tudo o que é cor (inclusive OFX); não vai o que depende da posição na
-imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão.
+clipe selecionado ganha um Lumetri e o caminho do LUT vai para a área de transferência: o script do Premiere não
+carrega um arquivo LUT no Lumetri (o caminho entra, a imagem não muda), então o LUT entra colando o caminho em
+LUT de entrada > Procurar…, sem fechar o projeto. Vai tudo o que é cor (inclusive OFX); não vai o que depende da
+posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão.
 
 A prévia tem duas linhas, sempre com o LUT aplicado pelo ffmpeg (a cor exatamente como ela chega no Premiere):
 em cima, o clipe escolhido do DaVinci; embaixo, o clipe selecionado no Premiere com essa cor, como ele vai ficar
@@ -18,7 +18,6 @@ import threading
 import time
 import tkinter as tk
 
-from . import prproj_lut
 from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, RoundFrame, ThinScrollbar,
                   info_icon, make_button, tr)
 
@@ -94,9 +93,10 @@ class Color:
         steps.pack(fill="x", padx=16, pady=(8, 0))
         tk.Label(steps.inner, text="NO PREMIERE, AO COPIAR", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold"),
                  anchor="w").pack(fill="x")
-        for n, text in enumerate(("O projeto é salvo, fecha e reabre sozinho com o LUT no Lumetri dos clipes "
-                                  "selecionados (Cor de Lumetri > Correção básica > LUT de entrada)",
-                                  "O projeto como estava antes fica ao lado, com “.jrector-bak” no fim do nome"),
+        for n, text in enumerate(("O clipe selecionado ganha um Cor de Lumetri e o caminho do LUT vai para a área "
+                                  "de transferência (o projeto continua aberto)",
+                                  "No Premiere: Cor de Lumetri > Correção básica > LUT de entrada > Procurar…, "
+                                  "Ctrl+V e Enter"),
                                  start=1):
             tk.Label(steps.inner, text=f"{n}.  {tr(text)}", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w",
                      justify="left", wraplength=560).pack(fill="x", pady=(4, 0))
@@ -438,10 +438,7 @@ class Color:
                 return self.root.after(0, lambda: self._settle(clip, res, lambda: self._finish(res, None)))
 
             def lumetri():
-                out = cut.premiere.request({"cmd": "call", "fn": "autocutLumetriForLut",
-                                            "job": {"lut": os.path.abspath(res["path"])}}, timeout=60)
-                if out.get("ok") and out.get("marked") and out.get("project"):
-                    out = self._apply_in_project(cut, out, os.path.abspath(res["path"]))
+                out = cut.premiere.request({"cmd": "call", "fn": "autocutLumetriForLut", "job": {}}, timeout=60)
                 self.root.after(0, lambda: self._finish(res, out))
             self.root.after(0, lambda: self._settle(clip, res, lambda: threading.Thread(target=lumetri,
                                                                                        daemon=True).start()))
@@ -458,50 +455,6 @@ class Color:
             self.root.after(0, lambda: self._exporting.discard(clip["id"]))
             exported(res)
         cut._resolve_jobs.put((lambda: cut.resolve.dv_export_lut(clip["id"], folder), done))
-
-    def _apply_in_project(self, cut, out, lut):
-        """O script não carrega o LUT no Lumetri: com o projeto salvo e os clipes marcados, fecha o projeto, grava o
-        LUT no .prproj (prproj_lut) e reabre. Fora da interface; devolve out com "applied" ou o erro."""
-        project = out["project"]
-        say = lambda text: self.root.after(0, lambda: self.status.set(text))   # noqa: E731
-        say("Aplicando o LUT no Premiere: o projeto fecha e reabre…")
-        link, same = cut.premiere, lambda p: bool(p) and os.path.normcase(p) == os.path.normcase(project)
-
-        def wait(cond, seconds):
-            end = time.monotonic() + seconds
-            while time.monotonic() < end:
-                if link.connected() and cond((link.snapshot() or {}).get("path", "")):
-                    return True
-                time.sleep(0.5)
-            return False
-        # a resposta do fechar/abrir pode não voltar (a extensão recarrega com o projeto): vale o estado que ela manda
-        closed = link.request({"cmd": "call", "fn": "autocutProjectClose", "job": {"path": project}}, timeout=15)
-        if closed.get("error") == "O projeto do Premiere mudou.":
-            return dict(out, ok=False, error=closed["error"])
-        if not wait(lambda p: not same(p), 45):
-            return dict(out, ok=False, error=closed.get("error") or "O Premiere não fechou o projeto.")
-        time.sleep(1.0)
-        error, applied = "", 0
-        for _ in range(20):   # o Premiere pode demorar a soltar o arquivo
-            try:
-                applied = prproj_lut.apply_marked(project, [lut])
-                break
-            except PermissionError:
-                time.sleep(0.5)
-            except Exception as e:  # noqa: BLE001
-                error = str(e)
-                break
-        else:
-            error = "O arquivo do projeto ficou preso."
-        opened = link.request({"cmd": "call", "fn": "autocutProjectOpen", "job": {"path": project}}, timeout=30)
-        if not opened.get("ok"):
-            opened = {"ok": wait(same, 240)}
-        if error or not applied:
-            return dict(out, ok=False, error=error or "Não achei o Lumetri marcado no projeto.")
-        if not opened.get("ok"):
-            return dict(out, ok=False, error="LUT aplicado, mas o Premiere não reabriu o projeto: abra "
-                                             f"“{os.path.basename(project)}” de novo.")
-        return dict(out, applied=applied)
 
     def _finish(self, res, premiere_res):
         self._busy = False
@@ -523,14 +476,11 @@ class Color:
         elif not premiere_res.get("ok"):
             self.status.set(f"LUT de “{res['name']}” exportado (caminho copiado), mas no Premiere: "
                             + (premiere_res.get("error") or "não deu para pôr o Lumetri."))
-        elif premiere_res.get("applied"):
-            self.status.set(f"✓ Cor de “{res['name']}” aplicada em {premiere_res['applied']} clipe(s) no Premiere "
-                            "(Cor de Lumetri > LUT de entrada).")
         else:
             how = (f"Lumetri adicionado em {premiere_res['added']} clipe(s)" if premiere_res.get("added")
                    else "o clipe já tinha Lumetri")
-            self.status.set(f"✓ Cor de “{res['name']}” pronta: {how}. Agora no Premiere: Criativo > Aparência > "
-                            "Procurar… e Ctrl+V.")
+            self.status.set(f"✓ Cor de “{res['name']}” pronta: {how}. Agora no Premiere: Correção básica > "
+                            "LUT de entrada > Procurar…, Ctrl+V e Enter.")
 
     def copy_path(self, quiet=False):
         if not self.last_path:

@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Mudado
+- **Color:** Copiar cor não fecha mais o projeto do Premiere. O clipe selecionado ganha o Lumetri e o caminho do LUT vai para a área de transferência: em Cor de Lumetri > Correção básica > LUT de entrada > Procurar…, é só dar Ctrl+V e Enter.
+
 ## [3.9.0] - 2026-10-28
 
 ### Adicionado

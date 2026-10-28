@@ -703,5 +703,8 @@
 "Salve o projeto do Premiere uma vez antes de copiar a cor.": "Save the Premiere project once before copying the color.",
 "O projeto do Premiere mudou.": "The Premiere project changed.",
 "O Premiere não reabriu o projeto.": "Premiere did not reopen the project.",
-"A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "The preview is still generating this clip's LUT: wait a moment and click again."
+"A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "The preview is still generating this clip's LUT: wait a moment and click again.",
+"O clipe selecionado ganha um Cor de Lumetri e o caminho do LUT vai para a área de transferência (o projeto continua aberto)": "The selected clip gets a Lumetri Color and the LUT path goes to the clipboard (the project stays open)",
+"No Premiere: Cor de Lumetri > Correção básica > LUT de entrada > Procurar…, Ctrl+V e Enter": "In Premiere: Lumetri Color > Basic Correction > Input LUT > Browse…, Ctrl+V and Enter",
+"✓ Cor de “{0}” pronta: {1}. Agora no Premiere: Correção básica > LUT de entrada > Procurar…, Ctrl+V e Enter.": "✓ Color of “{0}” ready: {1}. Now in Premiere: Basic Correction > Input LUT > Browse…, Ctrl+V and Enter."
 }

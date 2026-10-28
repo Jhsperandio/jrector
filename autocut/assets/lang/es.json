@@ -268,7 +268,7 @@
 "Nenhum projeto aberto no Premiere ou no DaVinci.": "Ningún proyecto abierto en Premiere o DaVinci.",
 "Nenhuma análise ainda.": "Ningún análisis todavía.",
 "Nenhuma falha encontrada.": "Ningún fallo encontrado.",
-"Nenhuma timeline aberta no DaVinci.": "Ninguna línea de tiempo abierta en DaVinci.",
+"Nenhuma timeline aberta no DaVinci.": "No hay línea de tiempo abierta en DaVinci.",
 "No DaVinci a Galeria insere SFX, mídia e zoom; sequências e MOGRTs são do Premiere.": "En DaVinci la Galería inserta SFX, medios y zoom; las secuencias y MOGRT son de Premiere.",
 "No clipe selecionado": "En el clip seleccionado",
 "No cursor": "En el cursor",
@@ -593,7 +593,6 @@
 "✓ {0} item(ns) novo(s) da Galeria no projeto (pasta Jrector Galeria).": "✓ {0} elemento(s) nuevo(s) de la Galería en el proyecto (carpeta Jrector Galeria).",
 "✓ “{0}” renderizado sobre o quadro do projeto.": "✓ “{0}” renderizado sobre el cuadro del proyecto.",
 "✓ “{0}” salvo em {1}. Gerando a prévia…": "✓ “{0}” guardado en {1}. Generando la vista previa…",
-"Nenhuma timeline aberta no DaVinci.": "No hay línea de tiempo abierta en DaVinci.",
 "Cor do DaVinci para o Premiere": "Color de DaVinci a Premiere",
 "Escolha o clipe do DaVinci com a cor feita, selecione no Premiere o clipe que vai receber e clique em Copiar cor. O LUT fica na pasta “LUTs DaVinci” ao lado do projeto do Premiere (como o Downloader). A cor do clipe vira um LUT (tudo o que é cor, inclusive OFX como o Color Space Transform; janelas, máscaras e efeitos como desfoque e grão não cabem num LUT) e o clipe do Premiere ganha um Lumetri com esse LUT. O Premiere não deixa o script carregar o LUT, então o Jrector salva o projeto, fecha, grava o LUT no arquivo e reabre (alguns segundos).": "Elige el clip de DaVinci con el color hecho, selecciona en Premiere el clip que lo recibirá y haz clic en Copiar color. El LUT queda en la carpeta “LUTs DaVinci” junto al proyecto de Premiere (como el Downloader). El color del clip se convierte en un LUT (todo lo que es color, incluso OFX como Color Space Transform; ventanas, máscaras y efectos como desenfoque y grano no caben en un LUT) y el clip de Premiere recibe un Lumetri con ese LUT. Premiere no deja que el script cargue el LUT, así que Jrector guarda el proyecto, lo cierra, escribe el LUT en el archivo y lo vuelve a abrir (unos segundos).",
 "Atualizar": "Actualizar",
@@ -648,5 +647,8 @@
 "Salve o projeto do Premiere uma vez antes de copiar a cor.": "Guarda el proyecto de Premiere una vez antes de copiar el color.",
 "O projeto do Premiere mudou.": "El proyecto de Premiere cambió.",
 "O Premiere não reabriu o projeto.": "Premiere no volvió a abrir el proyecto.",
-"A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "La vista previa aún está generando el LUT de este clip: espera un momento y haz clic de nuevo."
+"A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "La vista previa aún está generando el LUT de este clip: espera un momento y haz clic de nuevo.",
+"O clipe selecionado ganha um Cor de Lumetri e o caminho do LUT vai para a área de transferência (o projeto continua aberto)": "El clip seleccionado recibe un Color de Lumetri y la ruta del LUT va al portapapeles (el proyecto sigue abierto)",
+"No Premiere: Cor de Lumetri > Correção básica > LUT de entrada > Procurar…, Ctrl+V e Enter": "En Premiere: Color de Lumetri > Corrección básica > LUT de entrada > Examinar…, Ctrl+V y Enter",
+"✓ Cor de “{0}” pronta: {1}. Agora no Premiere: Correção básica > LUT de entrada > Procurar…, Ctrl+V e Enter.": "✓ Color de “{0}” listo: {1}. Ahora en Premiere: Corrección básica > LUT de entrada > Examinar…, Ctrl+V y Enter."
 }
