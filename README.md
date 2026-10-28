@@ -14,7 +14,7 @@ Criado por **Jhsperandio**. Uso pessoal: não há releases públicas nem atualiz
 | ⚑ **CapMarker** | Marca os capítulos do vídeo na timeline, com uma cor por capítulo, opcionalmente alinhados ao roteiro. |
 | ∿ **SpeedRamp** | Editor de curvas (estilo Easify) que aplica a curva nos keyframes do clipe selecionado. |
 | ▦ **Galeria** | Biblioteca de presets (SFX, MOGRTs, vídeos, zooms, transições e camadas de ajuste) ligada à pasta **"Jrector Galeria"** do projeto. |
-| ◐ **Color** | Copia a cor de um clipe do DaVinci para o Premiere: o DaVinci exporta a cor como LUT (na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere), a prévia mostra o clipe do DaVinci com a cor e, embaixo, o clipe selecionado no Premiere como vai ficar; o clipe do Premiere ganha um Lumetri. Falta só escolher o LUT em Lumetri > Criativo > Aparência > Procurar… (o caminho já fica copiado). |
+| ◐ **Color** | Copia a cor de um clipe do DaVinci para o Premiere: a cor vira um LUT renderizado pelo próprio DaVinci, fiel ao que ele mostra (na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere), a prévia mostra o clipe do DaVinci com a cor e, embaixo, o clipe selecionado no Premiere como vai ficar; o clipe do Premiere ganha um Lumetri. Falta só escolher o LUT em Lumetri > Criativo > Aparência > Procurar… (o caminho já fica copiado). |
 
 ## Configurações
 

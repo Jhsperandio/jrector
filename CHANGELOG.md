@@ -6,7 +6,7 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ### Adicionado
 - **Aba Color: a cor do DaVinci no Premiere.** Escolha o clipe do DaVinci com a cor feita, selecione o clipe no Premiere e clique em **Copiar cor**.
-  - O DaVinci exporta a cor do clipe como LUT `.cube` (todos os nós da página Color: curvas, qualifiers, janelas; efeitos como desfoque, nitidez e grão não vão). Para isso ele abre a página Color por um instante e volta para a de antes.
+  - A cor do clipe vira um LUT `.cube` **renderizado pelo próprio DaVinci**: uma imagem com todas as cores recebe a grade do clipe numa timeline temporária (apagada em seguida) e o quadro exportado vira o LUT. Assim entra tudo o que é cor, inclusive OFX como o Color Space Transform, que o "exportar LUT" do DaVinci deixa de fora (com ele a cor saía bem diferente). Não cabe em LUT o que depende da posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão. A página, a timeline e o cursor do DaVinci voltam como estavam.
   - O LUT fica na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere, como os vídeos do Downloader (sem projeto salvo, em `Documentos\Jrector\LUTs DaVinci`).
   - **Prévia:** em cima, o clipe escolhido do DaVinci com a cor dele; embaixo, o clipe selecionado no Premiere com essa mesma cor, como ele vai ficar (muda sozinha quando você seleciona outro clipe no Premiere). As duas usam o LUT, então mostram a cor exatamente como ela chega no Premiere.
   - O clipe do Premiere ganha um **Lumetri** (em qualquer idioma do Premiere). O script do Premiere não carrega um LUT no Lumetri, então falta um clique: Criativo > Aparência > Procurar… e Ctrl+V (o caminho já fica copiado).
