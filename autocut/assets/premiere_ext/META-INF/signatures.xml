@@ -8,12 +8,12 @@
 <Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>
 </Transforms>
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-<DigestValue>uk4GsxHRE9Or/j5urCHdtY+anvRdbJpy9oCiQguvMGQ=</DigestValue>
+<DigestValue>6gvog8i8398Bept90AQDcAs/+5p9elOIry8rUy8iN84=</DigestValue>
 </Reference>
 </SignedInfo>
-<SignatureValue Id="PackageSignatureValue">ecZ8Enj1oFv82Cl6ZxwhIFvvBYMHOXTxFE07Gzcz7sLSowOWhMrDdNjCgNHOK/nc
-P00VPG+lCTnHtRCS4Rjn8M160A/GI5ahuMQKfn4CqhESQP+D8s+VJzaI57W/Co0g
-Wmjv4kJHbWEJomsJ8kVW+yuAmNKiUQ6dKG5QU68TFog=</SignatureValue>
+<SignatureValue Id="PackageSignatureValue">y3fYxoqdcrcusGQHAVX4bz9/IXAfxNuRMa4/q+TwkJV8V3jDrjaCfyo5o6alYz7g
+wwVaeWG5ApOm+6PvkKO/EIBeLikN6Oi6/VPekwxm4bUzmHMpevJTD4Elsrjo6AaH
+MoApulNNJgxAmBf6/c61Jo2Gy0qKjYFfAWdcH9LRSsk=</SignatureValue>
 
 <KeyInfo>
 <X509Data>
@@ -34,7 +34,7 @@ hjAH/1hzafekWl/X3IzaXtZttk5TNjr8koZakQ3OfqiVqceQPI7D
 </KeyInfo>
 <Object>
 <Manifest Id="PackageContents">
-<Reference URI="mimetype"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>b07Onu9cTlGK1WpvgtFOlfk+Tl0HscuNIt6GZtesPX8=</DigestValue></Reference><Reference URI="CSXS/manifest.xml"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>PGnAZvlkl7yR74HUpQwFpZ9NuDCwo4OV+HwQDqWUaUE=</DigestValue></Reference><Reference URI="host.jsx"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>yDHsTVdNpwOOw1+SO2ausShl8DBVRttZdD4I6KUBLwY=</DigestValue></Reference><Reference URI="index.html"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>FKleA7a4VOPUXxJlo1qMRFTPjpyrXPrUYb5uWhAMVd4=</DigestValue></Reference></Manifest>
+<Reference URI="mimetype"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>b07Onu9cTlGK1WpvgtFOlfk+Tl0HscuNIt6GZtesPX8=</DigestValue></Reference><Reference URI="CSXS/manifest.xml"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>4Gqlv2Ak1cN+T9+Xe34vKh2YdiS03Pl8Ey7cqmQ/Xvs=</DigestValue></Reference><Reference URI="host.jsx"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>yMrfkgjOxqZeVdDMf2VWHghCQ1IYEONujYUijKImfmQ=</DigestValue></Reference><Reference URI="index.html"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>FKleA7a4VOPUXxJlo1qMRFTPjpyrXPrUYb5uWhAMVd4=</DigestValue></Reference></Manifest>
 </Object>
 </Signature>
 </signatures>

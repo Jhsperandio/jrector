@@ -1053,7 +1053,10 @@ class ResolveLink:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
-    LUT_POINTS, LUT_BLOCK = 33, 6   # LUT de 33 pontos por canal; cada cor num bloco de 6x6 px na imagem de cores
+    # LUT de 33 pontos por canal. As cores vão em blocos de 12 px só na área central do quadro (80%), divididas em
+    # várias imagens: assim grão, halation, desfoque e pequenos tremidos (ex.: Film Look Creator) não misturam um
+    # bloco com o vizinho, e a vinheta pesa menos. Lê-se a média do miolo de cada bloco (6x6 px).
+    LUT_POINTS, LUT_BLOCK, LUT_AREA = 33, 12, 0.8
 
     def dv_export_lut(self, clip_id, folder):
         """Cor de um clipe como LUT .cube de 33 pontos, fiel ao que o DaVinci mostra.
@@ -1083,27 +1086,65 @@ class ResolveLink:
             if os.path.exists(path):
                 os.remove(path)
             page, tc0 = self.resolve.GetCurrentPage(), tl.GetCurrentTimecode()
+            still = os.path.join(folder, ".previa", stem + ".png")   # o quadro real do clipe (prévia e fidelidade)
             try:
-                ok, how = self._render_lut(project, tl, item, fps, path), "render"
+                ok, how = self._render_lut(project, tl, item, fps, path, still), "render"
             except Exception:  # noqa: BLE001 - qualquer falha: o LUT do próprio DaVinci, menos fiel
                 ok = False
             finally:
                 project.SetCurrentTimeline(tl)
                 tl.SetCurrentTimecode(tc0)
-            if not ok:
+            # o LUT do próprio DaVinci também, como alternativa: com efeitos de imagem fortes na grade (halation,
+            # desfoque do Film Look Creator…) o renderizado pode sair pior; quem escolhe é a aba Color, comparando
+            # os dois com o quadro real do DaVinci
+            alt = os.path.join(folder, ".previa", stem + " (DaVinci).cube")
+            if self.resolve.GetCurrentPage() != "color":
+                self.resolve.OpenPage("color")
+            os.makedirs(os.path.dirname(alt), exist_ok=True)
+            if os.path.exists(alt):
+                os.remove(alt)
+            exported = item.ExportLUT(self.resolve.EXPORT_LUT_33PTCUBE, alt) and os.path.exists(alt)
+            if not ok and exported:
                 how = "export"
-                if self.resolve.GetCurrentPage() != "color":
-                    self.resolve.OpenPage("color")
-                ok = item.ExportLUT(self.resolve.EXPORT_LUT_33PTCUBE, path)
+                os.replace(alt, path)
+                ok, exported = True, False
             if page and self.resolve.GetCurrentPage() != page:
                 self.resolve.OpenPage(page)
             if not ok or not os.path.exists(path):
                 return {"ok": False, "error": "O DaVinci não exportou o LUT desse clipe."}
-            return {"ok": True, "path": path, "name": item.GetName(), "how": how}
+            return {"ok": True, "path": path, "name": item.GetName(), "how": how,
+                    "alt": alt if exported else "", "still": still if os.path.exists(still) else ""}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
-    def _render_lut(self, project, tl, item, fps, path):
+    def _grab_grade(self, project, tl, item, fps, work, still=""):
+        """A grade do clipe como .drx (still da galeria, apagado em seguida) e, se pedido, o quadro real do clipe.
+        Abre a página Color com o cursor no meio do clipe; devolve o caminho do .drx ou None."""
+        import time
+        self.resolve.OpenPage("color")
+        tl.SetCurrentTimecode(self._tc(item.GetStart() + item.GetDuration() // 2, fps))
+        # a página Color demora a trocar de clipe: espera ela estar no clipe certo antes de tirar quadro e grade
+        for _ in range(40):
+            cur = tl.GetCurrentVideoItem()
+            if cur is not None and cur.GetUniqueId() == item.GetUniqueId():
+                break
+            time.sleep(0.15)
+        else:
+            return None
+        time.sleep(1.0)   # e o visualizador termina de mostrar o quadro novo
+        if still:
+            os.makedirs(os.path.dirname(still), exist_ok=True)
+            project.ExportCurrentFrameAsStill(still)
+        grab = tl.GrabStill()
+        if not grab:
+            return None
+        album = project.GetGallery().GetCurrentStillAlbum()
+        album.ExportStills([grab], work, "grade", "drx")
+        album.DeleteStills([grab])
+        return next((os.path.join(work, f) for f in os.listdir(work) if f.lower().endswith(".drx")), None)
+
+    def _render_lut(self, project, tl, item, fps, path, still=""):
+        import math
         import tempfile
         import time
         import numpy as np
@@ -1111,65 +1152,164 @@ class ResolveLink:
         n, b = self.LUT_POINTS, self.LUT_BLOCK
         w = int(project.GetSetting("timelineResolutionWidth") or 1920)
         h = int(project.GetSetting("timelineResolutionHeight") or 1080)
-        cols, rows = w // b, h // b
-        if cols * rows < n ** 3:
+        layout = self._grid_layout(w, h, b)
+        cols, usable = layout["cols"], layout["usable"]
+        per = len(usable)
+        total = n ** 3
+        chunks = math.ceil(total / per)
+        if chunks > len(layout["slots"]):
             return False
         work = tempfile.mkdtemp(prefix="jrector_lut_")
-        # imagem com as n³ cores: r varia mais rápido, depois g, depois b; cada cor num bloco bxb
-        idx = np.arange(n ** 3)
+        idx = np.arange(total)
         levels = np.round(np.stack([idx % n, (idx // n) % n, idx // (n * n)], axis=1) * 255.0 / (n - 1)).astype(np.uint8)
-        ys, xs = np.divmod(idx, cols)
-        blocks = np.zeros((rows, b, cols, b, 3), np.uint8)
-        blocks[ys, :, xs, :] = levels[:, None, None, :]
-        img = np.zeros((h, w, 3), np.uint8)   # do tamanho da timeline: o quadro sai sem redimensionar
-        img[:rows * b, :cols * b] = blocks.reshape(rows * b, cols * b, 3)
-        cores = os.path.join(work, "jrector_cores.png")
-        Image.fromarray(img).save(cores)
-        # a grade do clipe como .drx: still da galeria com o cursor sobre o clipe (apagado em seguida)
-        self.resolve.OpenPage("color")
-        tl.SetCurrentTimecode(self._tc(item.GetStart() + item.GetDuration() // 2, fps))
-        time.sleep(0.5)
-        still = tl.GrabStill()
-        if not still:
-            return False
-        album = project.GetGallery().GetCurrentStillAlbum()
-        album.ExportStills([still], work, "grade", "drx")
-        album.DeleteStills([still])
-        drx = next((os.path.join(work, f) for f in os.listdir(work) if f.lower().endswith(".drx")), None)
+        images = []
+        for k in range(chunks):
+            part = levels[k * per:(k + 1) * per]
+            ys, xs = np.divmod(usable[:len(part)], cols)
+            blocks = np.full((layout["rows"], b, cols, b, 3), 128, np.uint8)   # cinza médio: neutro p/ halation e afins
+            blocks[ys, :, xs, :] = part[:, None, None, :]
+            for r0, c0 in layout["marks"]:   # registro: quadrado branco 2x2 blocos dentro de moldura preta 4x4
+                blocks[r0:r0 + 4, :, c0:c0 + 4, :] = 0
+                blocks[r0 + 1:r0 + 3, :, c0 + 1:c0 + 3, :] = 255
+            for i, (r0, c0) in enumerate(layout["slots"][:chunks]):   # identificação: só o bloco desta imagem branco
+                blocks[r0, :, c0, :] = 255 if i == k else 0
+            img = np.full((h, w, 3), 128, np.uint8)
+            x0, y0 = layout["x0"], layout["y0"]
+            img[y0:y0 + layout["rows"] * b, x0:x0 + cols * b] = blocks.reshape(layout["rows"] * b, cols * b, 3)
+            # letra, não número: arquivos numerados em sequência o DaVinci importa como uma sequência de imagens só
+            images.append(os.path.join(work, f"jrector cores {chr(97 + k)}.png"))
+            Image.fromarray(img).save(images[-1])
+        drx = self._grab_grade(project, tl, item, fps, work, still)
         if not drx:
             return False
         pool = project.GetMediaPool()
         current, folder, tmp = pool.GetCurrentFolder(), pool.AddSubFolder(pool.GetRootFolder(), "(Jrector temp)"), None
+        frames = []
         try:
             pool.SetCurrentFolder(folder)
-            got = pool.ImportMedia([cores]) or []
-            if not got:
-                return False
-            tmp = pool.CreateTimelineFromClips("(Jrector cores)", [got[0]])
+            clips = []
+            for image in images:
+                got = pool.ImportMedia([image]) or []
+                if not got:
+                    return False
+                clips.append(got[0])
+            tmp = pool.CreateTimelineFromClips("(Jrector cores)", clips)
             project.SetCurrentTimeline(tmp)
-            target = (tmp.GetItemListInTrack("video", 1) or [None])[0]
-            if target is None or not target.GetNodeGraph().ApplyGradeFromDRX(drx, 0):
+            items = sorted(tmp.GetItemListInTrack("video", 1) or [], key=lambda i: i.GetStart())
+            if len(items) != chunks:
                 return False
-            time.sleep(0.5)
-            frame = os.path.join(work, "cores_gradeadas.png")
-            if not project.ExportCurrentFrameAsStill(frame) or not os.path.exists(frame):
-                return False
+            for k, target in enumerate(items):
+                if not target.GetNodeGraph().ApplyGradeFromDRX(drx, 0):
+                    return False
+                frame = os.path.join(work, f"cores_gradeadas_{k + 1}.png")
+                for _ in range(3):   # o visualizador pode demorar a mostrar o quadro novo: confere e tenta de novo
+                    tmp.SetCurrentTimecode(self._tc(target.GetStart() + target.GetDuration() // 2, fps))
+                    time.sleep(0.6)
+                    if project.ExportCurrentFrameAsStill(frame) and os.path.exists(frame):
+                        affine = self._register(frame, layout, b, chunks)
+                        if affine is not None and affine[1] == k:
+                            break
+                else:
+                    return False
+                frames.append((frame, affine[0]))
         finally:
             project.SetCurrentTimeline(tl)
             if tmp:
                 pool.DeleteTimelines([tmp])
             pool.DeleteFolders([folder])
             pool.SetCurrentFolder(current)
-        g = np.asarray(Image.open(frame).convert("RGB"), np.float64)
-        if g.shape[0] < rows * b or g.shape[1] < cols * b:
-            return False
-        c = b // 2   # o centro de cada bloco (2x2 px), longe da borda com o vizinho
-        cy, cx = ys * b + c, xs * b + c
-        rgb = (g[cy - 1, cx - 1] + g[cy - 1, cx] + g[cy, cx - 1] + g[cy, cx]) / 4 / 255.0
+        out = []
+        for k, (frame, m) in enumerate(frames):
+            g = np.asarray(Image.open(frame).convert("RGB"), np.float64)
+            count = min(per, total - k * per)
+            ys, xs = np.divmod(usable[:count], cols)
+            px = layout["x0"] + xs * b + b / 2.0   # centro de cada bloco na imagem de cores
+            py = layout["y0"] + ys * b + b / 2.0
+            out.append(self._sample(g, m, px, py, 3) / 255.0)   # média do miolo (6x6) onde o bloco foi parar
+        rgb = np.concatenate(out)
         with open(path, "w", encoding="ascii") as fh:
             fh.write(f'TITLE "Jrector - {os.path.splitext(item.GetName())[0]}"\nLUT_3D_SIZE {n}\n')
             fh.writelines(f"{v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n" for v in rgb)
         return True
+
+    @staticmethod
+    def _grid_layout(w, h, b):
+        """onde ficam os blocos de cor, as 4 marcas de registro (4x4 blocos, perto dos cantos da grade) e os blocos de
+        identificação das imagens (na 2ª linha), em blocos; tudo dentro da área central, que o zoom não tira da tela"""
+        import numpy as np
+        cols, rows = int(w * 0.8) // b, int(h * 0.8) // b
+        marks = [(1, 1), (1, cols - 5), (rows - 5, 1), (rows - 5, cols - 5)]
+        slots = [(1, cols // 2 - 16 + 2 * i) for i in range(16)]
+        reserved = np.zeros((rows, cols), bool)
+        for r0, c0 in marks:
+            reserved[r0:r0 + 4, c0:c0 + 4] = True
+        for r0, c0 in slots:
+            reserved[r0, c0] = True
+        return {"cols": cols, "rows": rows, "x0": (w - cols * b) // 2, "y0": (h - rows * b) // 2, "marks": marks,
+                "slots": slots, "usable": np.flatnonzero(~reserved.ravel())}
+
+    @staticmethod
+    def _sample(g, m, px, py, r):
+        """média de (2r)x(2r) px em volta dos pontos (px, py) da imagem de cores, levados ao quadro pela afim m"""
+        import numpy as np
+        qx = m[0, 0] * px + m[0, 1] * py + m[0, 2]
+        qy = m[1, 0] * px + m[1, 1] * py + m[1, 2]
+        hh, ww = g.shape[:2]
+        acc = np.zeros((len(px), 3))
+        for dy in range(-r, r):
+            for dx in range(-r, r):
+                yy = np.clip(np.round(qy + dy + 0.5).astype(int), 0, hh - 1)
+                xx = np.clip(np.round(qx + dx + 0.5).astype(int), 0, ww - 1)
+                acc += g[yy, xx]
+        return acc / (4 * r * r)
+
+    @classmethod
+    def _register(cls, frame, layout, b, chunks):
+        """Acha as 4 marcas de registro no quadro exportado e devolve (afim imagem->quadro, nº da imagem lida), ou
+        None. A grade pode mover a imagem (estabilização, sizing, zoom): a afim leva cada bloco ao lugar onde foi
+        parar. O nº da imagem confere que o quadro exportado é o certo, e não outro que ainda estava na tela."""
+        import numpy as np
+        from PIL import Image
+        g = np.asarray(Image.open(frame).convert("RGB"), np.float64)
+        lum = g @ np.array([0.2126, 0.7152, 0.0722])
+        hh, ww = lum.shape
+        ii = np.zeros((hh + 1, ww + 1))
+        ii[1:, 1:] = lum.cumsum(0).cumsum(1)
+
+        def box(cx, cy, half):   # soma de cada janela (2*half)² centrada nos pontos (vetorizado)
+            y1, y2 = np.clip(cy - half, 0, hh), np.clip(cy + half, 0, hh)
+            x1, x2 = np.clip(cx - half, 0, ww), np.clip(cx + half, 0, ww)
+            return ii[y2, x2] - ii[y1, x2] - ii[y2, x1] + ii[y1, x1]
+        src, dst = [], []
+        reach = int(max(4 * b, 0.12 * ww))   # quanto a marca pode ter andado
+        for r0, c0 in layout["marks"]:
+            ex = layout["x0"] + (c0 + 2) * b
+            ey = layout["y0"] + (r0 + 2) * b
+            ys, xs = np.mgrid[max(2 * b, ey - reach):min(hh - 2 * b, ey + reach):2,
+                              max(2 * b, ex - reach):min(ww - 2 * b, ex + reach):2]
+            if ys.size == 0:
+                return None
+            inner = box(xs, ys, b) / (4 * b * b)
+            ring = (box(xs, ys, 2 * b) - box(xs, ys, b)) / (12 * b * b)
+            score = inner - ring
+            best = np.unravel_index(score.argmax(), score.shape)
+            if score[best] < 20:   # sem contraste: a marca não está lá
+                return None
+            src.append((ex, ey))
+            dst.append((xs[best], ys[best]))
+        src, dst = np.array(src, float), np.array(dst, float)
+        a = np.hstack([src, np.ones((4, 1))])
+        sol, *_ = np.linalg.lstsq(a, dst, rcond=None)
+        m = sol.T   # 2x3
+        if np.abs(a @ sol - dst).max() > b:   # as 4 marcas não batem com uma afim: não confia
+            return None
+        px = np.array([layout["x0"] + c0 * b + b / 2.0 for r0, c0 in layout["slots"][:chunks]])
+        py = np.array([layout["y0"] + r0 * b + b / 2.0 for r0, c0 in layout["slots"][:chunks]])
+        ids = cls._sample(g, m, px, py, 2) @ np.array([0.2126, 0.7152, 0.0722])
+        k = int(ids.argmax())
+        if len(ids) > 1 and ids[k] - np.delete(ids, k).max() < 8:
+            return None
+        return m, k
 
     # ---------- Galeria no DaVinci (SFX e mídia) ----------
     def dv_insert_media(self, path, audio, start=0.0, end=0.0, gain=0.0, anchor=0.0, scale=1.0, dx=0.0, dy=0.0,
