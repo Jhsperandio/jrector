@@ -1,0 +1,40 @@
+<signatures>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#" Id="PackageSignature">
+<SignedInfo>
+<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>
+<SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>
+<Reference Type="http://www.w3.org/2000/09/xmldsig#Manifest" URI="#PackageContents">
+<Transforms>
+<Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>
+</Transforms>
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+<DigestValue>uk4GsxHRE9Or/j5urCHdtY+anvRdbJpy9oCiQguvMGQ=</DigestValue>
+</Reference>
+</SignedInfo>
+<SignatureValue Id="PackageSignatureValue">ecZ8Enj1oFv82Cl6ZxwhIFvvBYMHOXTxFE07Gzcz7sLSowOWhMrDdNjCgNHOK/nc
+P00VPG+lCTnHtRCS4Rjn8M160A/GI5ahuMQKfn4CqhESQP+D8s+VJzaI57W/Co0g
+Wmjv4kJHbWEJomsJ8kVW+yuAmNKiUQ6dKG5QU68TFog=</SignatureValue>
+
+<KeyInfo>
+<X509Data>
+<X509Certificate>MIICMzCCAZwCCQDKdjZHAiQsejANBgkqhkiG9w0BAQsFADBeMQswCQYDVQQGEwJC
+UjELMAkGA1UECAwCU0MxIDAeBgNVBAoMF0pvYW8gSGVucmlxdWUgU3BlcmFuZGlv
+MSAwHgYDVQQDDBdKb2FvIEhlbnJpcXVlIFNwZXJhbmRpbzAeFw0yNjEwMjgwMTQ3
+NDVaFw0zNjEwMjUwMTQ3NDVaMF4xCzAJBgNVBAYTAkJSMQswCQYDVQQIDAJTQzEg
+MB4GA1UECgwXSm9hbyBIZW5yaXF1ZSBTcGVyYW5kaW8xIDAeBgNVBAMMF0pvYW8g
+SGVucmlxdWUgU3BlcmFuZGlvMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDz
+CpUw17BT5IEHEz+t/RwtV3wFgr8fSUowUr23zfEDa3IgpHBySlrrZuNSNFJkiHgS
+rZkP8Ld0cYA30569ngtvR6DR9ZaliYG5WRyCz+QlBYVr27h2cHVw8NxBA9s90GBt
+2Kx7gq/EXqWkUCYxwa+5iTpQRjLZDUvvNxkFVVqWZQIDAQABMA0GCSqGSIb3DQEB
+CwUAA4GBAOlW+v7QLRfI+LzGNnMKarDgXRDLTvlB2Hid/IGgQMmQ3VOQYB4us+OZ
+hINSuxgK8hh+eCypI/EH3Ks6g568FTX2YBe1yyIAIMYz5d9YU9XaTxMskCA+XW9/
+hjAH/1hzafekWl/X3IzaXtZttk5TNjr8koZakQ3OfqiVqceQPI7D
+</X509Certificate>
+</X509Data>
+</KeyInfo>
+<Object>
+<Manifest Id="PackageContents">
+<Reference URI="mimetype"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>b07Onu9cTlGK1WpvgtFOlfk+Tl0HscuNIt6GZtesPX8=</DigestValue></Reference><Reference URI="CSXS/manifest.xml"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>PGnAZvlkl7yR74HUpQwFpZ9NuDCwo4OV+HwQDqWUaUE=</DigestValue></Reference><Reference URI="host.jsx"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>yDHsTVdNpwOOw1+SO2ausShl8DBVRttZdD4I6KUBLwY=</DigestValue></Reference><Reference URI="index.html"><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>FKleA7a4VOPUXxJlo1qMRFTPjpyrXPrUYb5uWhAMVd4=</DigestValue></Reference></Manifest>
+</Object>
+</Signature>
+</signatures>
