@@ -1,10 +1,10 @@
 """Jrector · Color: copia a cor de um clipe do DaVinci para o Premiere.
 
-O DaVinci exporta a cor do clipe (todos os nós da página Color) como LUT .cube; no Premiere o clipe selecionado
-ganha um Lumetri. O script do Premiere não carrega um arquivo LUT no Lumetri (o Look é só um índice do menu dos
+A cor do clipe vira um LUT .cube renderizado pelo próprio DaVinci (ResolveLink.dv_export_lut); no Premiere o
+clipe selecionado ganha um Lumetri. O script do Premiere não carrega um arquivo LUT no Lumetri (o Look é só um índice do menu dos
 looks que ele conhece), então o último passo é do usuário: Criativo > Aparência > Procurar… e colar o caminho,
-que fica na área de transferência. Vai a cor inteira (curvas, qualifiers, janelas); não vão efeitos de imagem
-como desfoque, nitidez e grão.
+que fica na área de transferência. Vai tudo o que é cor (inclusive OFX); não vai o que depende da posição na
+imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão.
 
 A prévia tem duas linhas, sempre com o LUT aplicado pelo ffmpeg (a cor exatamente como ela chega no Premiere):
 em cima, o clipe escolhido do DaVinci; embaixo, o clipe selecionado no Premiere com essa cor, como ele vai ficar
@@ -52,8 +52,9 @@ class Color:
         tk.Label(head, text="Cor do DaVinci para o Premiere", bg=BG, fg=TEXT, font=(FONT, 13, "bold")).pack(side="left")
         info_icon(head, "Escolha o clipe do DaVinci com a cor feita, selecione no Premiere o clipe que vai receber e "
                         "clique em Copiar cor. O LUT fica na pasta “LUTs DaVinci” ao lado do projeto do Premiere "
-                        "(como o Downloader). O DaVinci exporta a cor como LUT (todos os nós da página Color: "
-                        "curvas, qualifiers, janelas; efeitos como desfoque e grão não vão) e o clipe do Premiere "
+                        "(como o Downloader). A cor do clipe vira um LUT (tudo o que é cor, inclusive OFX como o "
+                        "Color Space Transform; janelas, máscaras e efeitos como desfoque e grão não cabem num LUT) "
+                        "e o clipe do Premiere "
                         "ganha um Lumetri. O Premiere não deixa o script carregar o LUT, então falta um clique: "
                         "Lumetri > Criativo > Aparência > Procurar… e Ctrl+V no nome do arquivo (o caminho já "
                         "fica copiado).", BG).pack(side="left", padx=6)
