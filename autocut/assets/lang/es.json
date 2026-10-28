@@ -658,5 +658,22 @@
 "Premiere não encontrado.": "No encontré Premiere.",
 "Não achei o LUT de entrada do Lumetri na tela.": "No encontré la LUT de entrada del Lumetri en la pantalla.",
 "A lista do LUT de entrada não abriu.": "La lista de LUT de entrada no se abrió.",
-"Não achei o Procurar… na lista do LUT de entrada.": "No encontré Examinar… en la lista de LUT de entrada."
+"Não achei o Procurar… na lista do LUT de entrada.": "No encontré Examinar… en la lista de LUT de entrada.",
+"Procurar atualizações": "Buscar actualizaciones",
+"Não deu para procurar atualizações agora.\n\n{0}": "No se pudieron buscar actualizaciones ahora.\n\n{0}",
+"Você já está com a versão mais nova do Jrector ({0}).": "Ya tienes la versión más reciente de Jrector ({0}).",
+"Atualização do Jrector": "Actualización de Jrector",
+"Jrector {0} disponível": "Jrector {0} disponible",
+"Você está com a versão {0}.": "Tienes la versión {0}.",
+"Atualizar agora": "Actualizar ahora",
+"Depois": "Después",
+"Este Jrector está rodando sem instalar (modo de desenvolvimento): use o instalador.": "Este Jrector se está ejecutando sin instalar (modo de desarrollo): usa el instalador.",
+"Baixando a atualização…": "Descargando la actualización…",
+"Baixando a atualização… {0}%": "Descargando la actualización… {0}%",
+"Não deu para baixar: {0}": "No se pudo descargar: {0}",
+"Instalando… o Jrector fecha e abre de novo sozinho.": "Instalando… Jrector se cierra y se vuelve a abrir solo.",
+"O atualizador não tem o token de acesso ao repositório.": "El actualizador no tiene el token de acceso al repositorio.",
+"O GitHub respondeu {0}.": "GitHub respondió {0}.",
+"Atualização cancelada.": "Actualización cancelada.",
+"O download da atualização veio incompleto.": "La descarga de la actualización llegó incompleta."
 }

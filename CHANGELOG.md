@@ -4,6 +4,11 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.9.1] - 2026-10-28
+
+### Adicionado
+- **Atualização automática.** O Jrector confere as versões novas no repositório privado jrector-releases (ao abrir e a cada 6 horas, ou pelo ícone perto do relógio > Procurar atualizações). Quando há uma, mostra as novidades e, com **Atualizar agora**, baixa o instalador, fecha, instala por cima e abre de novo sozinho. O token que vai no Jrector é só de leitura e só enxerga os instaladores.
+
 ### Mudado
 - **Color:** Copiar cor não fecha mais o projeto do Premiere. O clipe selecionado ganha o Lumetri e o Jrector clica sozinho em LUT de entrada > Procurar… (achando o campo na tela com o OCR do Windows) e escolhe o LUT. O Lumetri precisa estar à vista (Controles de efeitos ou Cor de Lumetri, com a Correção básica aberta); se o Jrector não achar, é só clicar em Procurar… que ele escolhe o LUT (até 3 minutos depois do Copiar cor). O caminho do LUT também fica copiado.
 

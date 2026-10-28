@@ -2,7 +2,7 @@
 
 **Jrector** é a versão pessoal e privada do Jcut, criada a partir do **Jcut 3.7.3**. É um programa para Windows que junta várias ferramentas de edição num só lugar e conversa direto com o **Adobe Premiere Pro** (pela extensão *Jrector Link*) e com o **DaVinci Resolve**. Ele fica rodando em segundo plano, com o ícone nos ícones ocultos da barra de tarefas.
 
-Criado por **Jhsperandio**. Uso pessoal: não há releases públicas nem atualização automática.
+Criado por **Jhsperandio**. Uso pessoal: as versões ficam no repositório privado [jrector-releases](https://github.com/Jhsperandio/jrector-releases), de onde o Jrector se atualiza sozinho.
 
 ## Funções
 
@@ -38,7 +38,7 @@ O Jrector foi separado do Jcut para os dois poderem ficar instalados na mesma m�
 | Extensão do Premiere | `AutoCutLink` (`com.stlflix.autocutlink`) | `JrectorLink` (`com.jhsperandio.jrectorlink`) |
 | Portas locais | 47321–47323 | 47331–47333 |
 | Pasta da Galeria no projeto | "Jcut Galeria" | "Jrector Galeria" |
-| Atualização automática | jcut-releases | desligada |
+| Atualização automática | jcut-releases | jrector-releases |
 
 Os dados não são compartilhados: o Jrector começa com as configurações padrão. Para levar as do Jcut, copie o conteúdo de `%APPDATA%\AutoCut` para `%APPDATA%\Jrector` com os dois fechados. Os presets da Galeria precisam estar numa pasta **"Jrector Galeria"** ao lado do projeto (renomeie ou copie a "Jcut Galeria").
 
@@ -68,7 +68,11 @@ O modo de depuração do CEP ainda ajuda no Premiere 2025 e anteriores, enquanto
 2. Ele instala o Jrector (sem pedir administrador), a extensão *Jrector Link*, o ffmpeg e o node, e cria os atalhos.
 3. No Premiere, abra **Janela > Extensões > Jrector Link**. No DaVinci, ative *Preferências > Sistema > Geral > Script externo: Local*.
 
-Para atualizar, gere um build novo e instale por cima.
+## Atualização automática
+
+O Jrector confere sozinho se há uma versão nova nas Releases do **jrector-releases** (20 segundos depois de abrir e a cada 6 horas; também pelo ícone perto do relógio > **Procurar atualizações**). Quando há, ele mostra as novidades e pergunta se quer atualizar; aceitando, baixa o instalador, fecha, instala por cima e abre de novo. "Depois" só volta a perguntar daquela versão na próxima vez que o Jrector abrir.
+
+As versões ficam num repositório separado do código de propósito: o token **só de leitura** que vai dentro do Jrector enxerga apenas o jrector-releases (os instaladores), nunca este código. Sem o token, o atualizador fica desligado.
 
 ## Desenvolvimento
 
@@ -102,10 +106,13 @@ Ao abrir, o Jrector copia a extensão de `autocut/assets/premiere_ext/` para `%A
 | Python 3.13 (64 bits) + `.venv` com o `requirements.txt` | `python` e `pyinstaller` no PATH: ative o `.venv` antes |
 | Node.js | `node.exe` no PATH |
 | ffmpeg para Windows (`ffmpeg.exe` e `ffprobe.exe`) | Pasta passada em `-Ffmpeg` (padrão `C:\Jcut\ffmpeg`; serve a do Jcut instalado, `%LOCALAPPDATA%\Programs\Jcut\ffmpeg`) |
+| Token do atualizador: token *fine-grained* do GitHub só com **Contents: Read-only** no `jrector-releases` | `%APPDATA%\Jrector\update_token.txt` (sem ele, o `build.ps1` para logo no início) |
 
 ```powershell
 .venv\Scripts\Activate.ps1
 powershell -ExecutionPolicy Bypass -File build\build.ps1 -Ffmpeg "$env:LOCALAPPDATA\Programs\Jcut\ffmpeg"
 ```
 
-O resultado é `build\out\Jrector-Setup.exe`. Antes de um build novo, suba o número em `autocut/version.py` e anote a mudança no `CHANGELOG.md`.
+O resultado é `build\out\Jrector-Setup.exe`. Antes de um build novo, suba o número em `autocut/version.py` e anote a mudança no `CHANGELOG.md`. O token entra no build e é apagado de `autocut\assets` logo depois, mesmo se o PyInstaller falhar; o `.gitignore` bloqueia `update_token.txt`.
+
+**Publicar:** em [jrector-releases › Draft a new release](https://github.com/Jhsperandio/jrector-releases/releases/new), crie a tag `vX.Y.Z` com o título `Jrector X.Y.Z`, cole as notas da versão do `CHANGELOG.md` (elas aparecem na janela de atualização) e anexe o `Jrector-Setup.exe` com esse nome. O atualizador lê a release marcada como *Latest*.

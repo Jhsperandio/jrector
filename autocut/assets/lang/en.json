@@ -714,5 +714,22 @@
 "Premiere não encontrado.": "Premiere not found.",
 "Não achei o LUT de entrada do Lumetri na tela.": "Couldn't find Lumetri's Input LUT on screen.",
 "A lista do LUT de entrada não abriu.": "The Input LUT list didn't open.",
-"Não achei o Procurar… na lista do LUT de entrada.": "Couldn't find Browse… in the Input LUT list."
+"Não achei o Procurar… na lista do LUT de entrada.": "Couldn't find Browse… in the Input LUT list.",
+"Procurar atualizações": "Check for updates",
+"Não deu para procurar atualizações agora.\n\n{0}": "Couldn't check for updates right now.\n\n{0}",
+"Você já está com a versão mais nova do Jrector ({0}).": "You already have the latest Jrector ({0}).",
+"Atualização do Jrector": "Jrector update",
+"Jrector {0} disponível": "Jrector {0} available",
+"Você está com a versão {0}.": "You have version {0}.",
+"Atualizar agora": "Update now",
+"Depois": "Later",
+"Este Jrector está rodando sem instalar (modo de desenvolvimento): use o instalador.": "This Jrector is running without being installed (development mode): use the installer.",
+"Baixando a atualização…": "Downloading the update…",
+"Baixando a atualização… {0}%": "Downloading the update… {0}%",
+"Não deu para baixar: {0}": "Couldn't download: {0}",
+"Instalando… o Jrector fecha e abre de novo sozinho.": "Installing… Jrector closes and reopens on its own.",
+"O atualizador não tem o token de acesso ao repositório.": "The updater doesn't have the repository access token.",
+"O GitHub respondeu {0}.": "GitHub answered {0}.",
+"Atualização cancelada.": "Update cancelled.",
+"O download da atualização veio incompleto.": "The update download was incomplete."
 }
