@@ -127,7 +127,8 @@ class Hotkey(threading.Thread):
                 self.callback()
             elif msg.message == WM_APP:
                 user32.UnregisterHotKey(None, 1)
-                self._register()
+                if msg.wParam != 1:   # 1 = pausa (a captura de um atalho recebe a tecla); 0 = registra de novo
+                    self._register()
 
     def _register(self):
         ok = bool(user32.RegisterHotKey(None, 1, self.combo["mods"] | MOD_NOREPEAT, self.combo["vk"]))
@@ -135,8 +136,29 @@ class Hotkey(threading.Thread):
 
     def change(self, combo):
         self.combo = combo
+        self.resume()
+
+    def pause(self):
+        """solta a combinação (só a thread que registrou pode soltar) enquanto o usuário escolhe uma tecla"""
+        if self.tid:
+            user32.PostThreadMessageW(self.tid, WM_APP, 1, 0)
+
+    def resume(self):
         if self.tid:
             user32.PostThreadMessageW(self.tid, WM_APP, 0, 0)
+
+
+def event_mods(event):
+    """Ctrl/Alt/Shift/Win da tecla apertada: do próprio evento (o estado do teclado na hora em que a interface trata
+    a tecla pode já estar sem o Ctrl, se ele foi solto rápido) somado ao que ainda está apertado"""
+    mods = keybinds.current_mods()
+    if event.state & 0x4:
+        mods |= MOD_CTRL
+    if event.state & 0x1:
+        mods |= MOD_SHIFT
+    if event.state & 0x20000:
+        mods |= MOD_ALT
+    return mods
 
 
 def force_foreground(hwnd):
@@ -376,13 +398,15 @@ class Finder:
         self._bind_item = item
         say("Aperte a tecla do atalho (ex.: F3, Ctrl+1)… · Esc cancela", ACCENT)
         self.keyhook.enabled = False
+        self.hotkey.pause()   # senão o atalho do buscador (Ctrl+Espaço) pega a tecla e abre o buscador
 
         def on_key(event):
             if event.keysym in ("Control_L", "Control_R", "Shift_L", "Shift_R", "Alt_L", "Alt_R", "Win_L", "Win_R"):
                 return "break"
             self.root.unbind("<KeyPress>")
             self.keyhook.enabled = True
-            mods = keybinds.current_mods()
+            self.hotkey.resume()
+            mods = event_mods(event)
             vk = event.keycode
             if event.keysym == "Escape" and not mods:
                 say("", MUTED)
@@ -476,18 +500,14 @@ class Finder:
         """Espera a próxima combinação de teclas e passa a usá-la como atalho."""
         self.key_label.config(text="Aperte a combinação…", fg=ACCENT)
         self.key_box.set_outline(ACCENT)
-        user32.UnregisterHotKey(None, 1)   # não dispara o atalho antigo enquanto escolhe
+        self.hotkey.pause()   # não dispara o atalho antigo enquanto escolhe
 
         def on_key(event):
             if event.keysym in ("Control_L", "Control_R", "Shift_L", "Shift_R", "Alt_L", "Alt_R", "Win_L", "Win_R"):
                 return "break"
-            mods = 0
-            names = []
-            for vk, mod, label in ((0x11, MOD_CTRL, "Ctrl"), (0x12, MOD_ALT, "Alt"), (0x10, MOD_SHIFT, "Shift"),
-                                   (0x5B, MOD_WIN, "Win")):
-                if user32.GetAsyncKeyState(vk) & 0x8000:
-                    mods |= mod
-                    names.append(label)
+            mods = event_mods(event)
+            names = [label for mod, label in ((MOD_CTRL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift"),
+                                              (MOD_WIN, "Win")) if mods & mod]
             if event.keysym == "Escape" and not mods:
                 self._end_capture(self.hotkey_combo)
                 return "break"
