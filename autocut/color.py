@@ -3,9 +3,9 @@
 A cor do clipe vira um LUT .cube renderizado pelo próprio DaVinci (ResolveLink.dv_export_lut); no Premiere o
 clipe selecionado ganha um Lumetri: o script do Premiere não carrega um arquivo LUT no Lumetri (o caminho entra, a
 imagem não muda), então o LUT entra pelo LUT de entrada > Procurar… do Premiere, sem fechar o projeto. Depois do
-Copiar cor, o Jrector preenche sozinho essa janela com o LUT e clica em Abrir (filedialog); o caminho também fica na
-área de transferência. Vai tudo o que é cor (inclusive OFX); não vai o que depende da
-posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão.
+Copiar cor, o Jrector clica sozinho em LUT de entrada > Procurar… (lumetri_ui), preenche a janela com o LUT e clica em
+Abrir (filedialog); o caminho também fica na área de transferência. Vai tudo o que é cor (inclusive OFX); não vai o
+que depende da posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão.
 
 A prévia tem duas linhas, sempre com o LUT aplicado pelo ffmpeg (a cor exatamente como ela chega no Premiere):
 em cima, o clipe escolhido do DaVinci; embaixo, o clipe selecionado no Premiere com essa cor, como ele vai ficar
@@ -19,7 +19,7 @@ import threading
 import time
 import tkinter as tk
 
-from . import filedialog
+from . import filedialog, lumetri_ui
 from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, RoundFrame, ThinScrollbar,
                   info_icon, make_button, tr)
 
@@ -96,9 +96,10 @@ class Color:
         steps.pack(fill="x", padx=16, pady=(8, 0))
         tk.Label(steps.inner, text="NO PREMIERE, AO COPIAR", bg=PANEL, fg=MUTED, font=(FONT, 9, "bold"),
                  anchor="w").pack(fill="x")
-        for n, text in enumerate(("O clipe selecionado ganha um Cor de Lumetri (o projeto continua aberto)",
-                                  "No Premiere, clique em Cor de Lumetri > Correção básica > LUT de entrada > "
-                                  "Procurar…: o Jrector escolhe o LUT e abre sozinho"),
+        for n, text in enumerate(("O clipe selecionado ganha um Cor de Lumetri com o LUT: o Jrector clica sozinho "
+                                  "em LUT de entrada > Procurar… e escolhe o LUT (o projeto continua aberto)",
+                                  "Deixe o Lumetri à vista no Premiere (Controles de efeitos ou Cor de Lumetri, com a "
+                                  "Correção básica aberta). Se não der, clique você em Procurar…: o LUT entra sozinho"),
                                  start=1):
             tk.Label(steps.inner, text=f"{n}.  {tr(text)}", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w",
                      justify="left", wraplength=560).pack(fill="x", pady=(4, 0))
@@ -432,6 +433,8 @@ class Color:
             return
         self._busy = True
         self.btn_copy.set_enabled(False)
+        if premiere:   # o OCR que acha o Procurar… já fica aberto enquanto o DaVinci exporta
+            threading.Thread(target=lumetri_ui.warm, daemon=True).start()
 
         def exported(res):
             if not res.get("ok"):
@@ -481,11 +484,23 @@ class Color:
         else:
             how = (f"Lumetri adicionado em {premiere_res['added']} clipe(s)" if premiere_res.get("added")
                    else "o clipe já tinha Lumetri")
-            self.status.set(f"✓ Cor de “{res['name']}” pronta: {how}. Agora no Premiere: Correção básica > "
-                            "LUT de entrada > Procurar… (o Jrector escolhe o LUT sozinho).")
+            self.status.set(f"✓ Cor de “{res['name']}” pronta: {how}. Abrindo o LUT de entrada > Procurar… no "
+                            "Premiere…")
             name = res["name"]
             self._filler.start(os.path.abspath(res["path"]), timeout=180,
                                done=lambda ok: self.root.after(0, lambda: self._filled(name, ok)))
+
+            def browse():
+                time.sleep(0.2)   # o Premiere mostra o Lumetri novo nos Controles de efeitos
+                try:
+                    why = lumetri_ui.open_lut_browse()
+                except Exception as e:  # noqa: BLE001
+                    why = str(e)
+                if why:
+                    self.root.after(0, lambda: self.status.set(
+                        tr("{0} Clique em Correção básica > LUT de entrada > Procurar… no Premiere: o Jrector "
+                           "escolhe o LUT sozinho.").replace("{0}", tr(why))))
+            threading.Thread(target=browse, daemon=True).start()
 
     def _filled(self, name, ok):
         if ok:
