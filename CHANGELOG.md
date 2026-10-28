@@ -4,6 +4,17 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Adicionado
+- **Aba Color: a cor do DaVinci no Premiere.** Escolha o clipe do DaVinci com a cor feita, selecione o clipe no Premiere e clique em **Copiar cor**.
+  - O DaVinci exporta a cor do clipe como LUT `.cube` (todos os nós da página Color: curvas, qualifiers, janelas; efeitos como desfoque, nitidez e grão não vão). Para isso ele abre a página Color por um instante e volta para a de antes.
+  - O LUT fica na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere, como os vídeos do Downloader (sem projeto salvo, em `Documentos\Jrector\LUTs DaVinci`).
+  - **Prévia:** em cima, o clipe escolhido do DaVinci com a cor dele; embaixo, o clipe selecionado no Premiere com essa mesma cor, como ele vai ficar (muda sozinha quando você seleciona outro clipe no Premiere). As duas usam o LUT, então mostram a cor exatamente como ela chega no Premiere.
+  - O clipe do Premiere ganha um **Lumetri** (em qualquer idioma do Premiere). O script do Premiere não carrega um LUT no Lumetri, então falta um clique: Criativo > Aparência > Procurar… e Ctrl+V (o caminho já fica copiado).
+
+### Corrigido
+- A extensão **Jrector Link** não abria no Premiere 26.5, que recusa extensões sem assinatura mesmo com o modo de depuração do CEP. Agora ela é assinada (certificado próprio, versão 1.11.0 da extensão). O `build
+ew_cert.ps1` cria um certificado e o `sign_extension.ps1` pede a senha na hora.
+
 ## [3.8.0] - 2026-10-27
 
 ### Adicionado
