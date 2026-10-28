@@ -703,5 +703,11 @@
 "Salve o projeto do Premiere uma vez antes de copiar a cor.": "Save the Premiere project once before copying the color.",
 "O projeto do Premiere mudou.": "The Premiere project changed.",
 "O Premiere não reabriu o projeto.": "Premiere did not reopen the project.",
-"A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "The preview is still generating this clip's LUT: wait a moment and click again."
+"A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "The preview is still generating this clip's LUT: wait a moment and click again.",
+"O clipe selecionado ganha um Cor de Lumetri (o projeto continua aberto)": "The selected clip gets a Lumetri Color (the project stays open)",
+"No Premiere, clique em Cor de Lumetri > Correção básica > LUT de entrada > Procurar…: o Jrector escolhe o LUT e abre sozinho": "In Premiere, click Lumetri Color > Basic Correction > Input LUT > Browse…: Jrector picks the LUT and opens it",
+"✓ Cor de “{0}” pronta: {1}. Agora no Premiere: Correção básica > LUT de entrada > Procurar… (o Jrector escolhe o LUT sozinho).": "✓ Color of “{0}” ready: {1}. Now in Premiere: Basic Correction > Input LUT > Browse… (Jrector picks the LUT).",
+"✓ LUT de “{0}” aplicado no Lumetri do Premiere.": "✓ LUT of “{0}” applied to the Lumetri in Premiere.",
+"Não consegui preencher a janela do Procurar…: o caminho do LUT está copiado, é só Ctrl+V e Enter.": "Couldn't fill the Browse… window: the LUT path is copied, just press Ctrl+V and Enter.",
+"O Procurar… não abriu a tempo. Clique em Copiar cor de novo ou cole o caminho (Ctrl+V) no Procurar….": "Browse… didn't open in time. Click Copy color again or paste the path (Ctrl+V) in Browse…."
 }
