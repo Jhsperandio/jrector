@@ -624,8 +624,9 @@ function autocutSetMarkers(job) {
 }
 
 // ---------- Color: Lumetri nos clipes para receber o LUT do DaVinci ----------
-// O script não carrega um arquivo LUT no Lumetri (o Look é só um índice do menu), então aqui só entra o efeito;
-// o LUT o usuário escolhe em Criativo > Aparência > Procurar… (o Jrector deixa o caminho na área de transferência).
+// O script não carrega um arquivo LUT no Lumetri (o caminho entra, mas a imagem não muda). Com job.lut, o caminho
+// vai no parâmetro do LUT de entrada como marca e o projeto é salvo: o Jrector fecha o projeto, grava o LUT no
+// .prproj (prproj_lut.py) e reabre. Sem job.lut, só entra o efeito (o LUT o usuário escolhe em Procurar…).
 // O nome do efeito muda com o idioma do Premiere: tenta os conhecidos e confere pelo matchName.
 var AC_LUMETRI = "AE.ADBE Lumetri";
 var AC_LUMETRI_NAMES = ["Lumetri Color", "Cor de Lumetri", "Cor Lumetri", "Color de Lumetri", "Color Lumetri",
@@ -637,26 +638,62 @@ function autocutLumetriForLut(job) {
         app.enableQE();
         var qseq = qe.project.getActiveSequence();
         if (!qseq) return acJson({ ok: false, error: "Nenhuma sequência aberta no Premiere." });
-        var sel = acSelection(), added = 0, existed = 0, clips = 0;
+        var sel = acSelection(), added = 0, existed = 0, clips = 0, marked = 0;
         for (var i = 0; i < sel.length; i++) {
             if (sel[i].kind !== "Video") continue;
             clips++;
             var item = sel[i].item;
-            if (acFindComponent(item, AC_LUMETRI)) { existed++; continue; }
-            var q = acQeItem(qseq, sel[i]);
-            if (!q) continue;
-            var names = acLumetriName ? [acLumetriName] : AC_LUMETRI_NAMES;
-            for (var n = 0; n < names.length; n++) {
-                var fx = acLookupEffect("video", names[n]);
-                if (!fx) continue;
-                var before = acSignatures(item);
-                q.addVideoEffect(fx);
-                if (acNewComponent(item, before, AC_LUMETRI)) { acLumetriName = names[n]; added++; break; }
+            var comp = acFindComponent(item, AC_LUMETRI);
+            if (comp) existed++;
+            else {
+                var q = acQeItem(qseq, sel[i]);
+                if (!q) continue;
+                var names = acLumetriName ? [acLumetriName] : AC_LUMETRI_NAMES;
+                for (var n = 0; n < names.length; n++) {
+                    var fx = acLookupEffect("video", names[n]);
+                    if (!fx) continue;
+                    var before = acSignatures(item);
+                    q.addVideoEffect(fx);
+                    if (acNewComponent(item, before, AC_LUMETRI)) { acLumetriName = names[n]; added++; break; }
+                }
+                comp = acFindComponent(item, AC_LUMETRI);
+            }
+            // propriedade 4 do Lumetri: o caminho do LUT de entrada (texto)
+            if (job.lut && comp && comp.properties.numItems > 4 && typeof comp.properties[4].getValue() === "string") {
+                comp.properties[4].setValue(job.lut, true);
+                marked++;
             }
         }
         if (!clips) return acJson({ ok: false, error: "Selecione no Premiere o clipe (ou os clipes) que vai receber a cor." });
         if (!added && !existed) return acJson({ ok: false, error: "Não achei o efeito Lumetri no Premiere." });
-        return acJson({ ok: true, clips: clips, added: added, existed: existed });
+        var project = "";
+        if (job.lut && marked) {
+            project = String(app.project.path || "");
+            if (!project) return acJson({ ok: false, error: "Salve o projeto do Premiere uma vez antes de copiar a cor." });
+            app.project.save();
+        }
+        return acJson({ ok: true, clips: clips, added: added, existed: existed, marked: marked, project: project });
+    } catch (err) {
+        return acJson({ ok: false, error: String(err) });
+    }
+}
+
+// fecha o projeto (já salvo) para o Jrector gravar o LUT no .prproj; job.path confere que é o projeto certo
+function autocutProjectClose(job) {
+    try {
+        if (String(app.project.path || "") !== String(job.path || "")) return acJson({ ok: false, error: "O projeto do Premiere mudou." });
+        app.project.closeDocument(false, false);
+        return acJson({ ok: true });
+    } catch (err) {
+        return acJson({ ok: false, error: String(err) });
+    }
+}
+
+// reabre o projeto sem as janelas de aviso (elas travam o script)
+function autocutProjectOpen(job) {
+    try {
+        var ok = app.openDocument(job.path, true, true, true);
+        return acJson({ ok: !!ok, error: ok ? "" : "O Premiere não reabriu o projeto." });
     } catch (err) {
         return acJson({ ok: false, error: String(err) });
     }
