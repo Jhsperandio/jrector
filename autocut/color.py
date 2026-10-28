@@ -465,10 +465,22 @@ class Color:
         project = out["project"]
         say = lambda text: self.root.after(0, lambda: self.status.set(text))   # noqa: E731
         say("Aplicando o LUT no Premiere: o projeto fecha e reabre…")
-        closed = cut.premiere.request({"cmd": "call", "fn": "autocutProjectClose", "job": {"path": project}},
-                                      timeout=60)
-        if not closed.get("ok"):
+        link, same = cut.premiere, lambda p: bool(p) and os.path.normcase(p) == os.path.normcase(project)
+
+        def wait(cond, seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                if link.connected() and cond((link.snapshot() or {}).get("path", "")):
+                    return True
+                time.sleep(0.5)
+            return False
+        # a resposta do fechar/abrir pode não voltar (a extensão recarrega com o projeto): vale o estado que ela manda
+        closed = link.request({"cmd": "call", "fn": "autocutProjectClose", "job": {"path": project}}, timeout=15)
+        if closed.get("error") == "O projeto do Premiere mudou.":
+            return dict(out, ok=False, error=closed["error"])
+        if not wait(lambda p: not same(p), 45):
             return dict(out, ok=False, error=closed.get("error") or "O Premiere não fechou o projeto.")
+        time.sleep(1.0)
         error, applied = "", 0
         for _ in range(20):   # o Premiere pode demorar a soltar o arquivo
             try:
@@ -481,8 +493,9 @@ class Color:
                 break
         else:
             error = "O arquivo do projeto ficou preso."
-        opened = cut.premiere.request({"cmd": "call", "fn": "autocutProjectOpen", "job": {"path": project}},
-                                      timeout=300)
+        opened = link.request({"cmd": "call", "fn": "autocutProjectOpen", "job": {"path": project}}, timeout=30)
+        if not opened.get("ok"):
+            opened = {"ok": wait(same, 240)}
         if error or not applied:
             return dict(out, ok=False, error=error or "Não achei o Lumetri marcado no projeto.")
         if not opened.get("ok"):
