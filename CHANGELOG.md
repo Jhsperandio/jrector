@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.9.0] - 2026-10-28
+
 ### Adicionado
 - **Aba Color: a cor do DaVinci no Premiere.** Escolha o clipe do DaVinci com a cor feita, selecione o clipe no Premiere e clique em **Copiar cor**.
   - A cor do clipe vira um LUT `.cube` **renderizado pelo próprio DaVinci**: uma imagem com todas as cores recebe a grade do clipe numa timeline temporária (apagada em seguida) e o quadro exportado vira o LUT. Assim entra tudo o que é cor, inclusive OFX como o Color Space Transform, que o "exportar LUT" do DaVinci deixa de fora (com ele a cor saía bem diferente). Não cabe em LUT o que depende da posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão. A página, a timeline e o cursor do DaVinci voltam como estavam.
