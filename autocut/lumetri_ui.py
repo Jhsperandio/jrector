@@ -104,6 +104,19 @@ def _norm(text):
     return text.lower().replace("ç", "c").replace("ã", "a")
 
 
+def _label(words):
+    """a palavra "LUT" do nome "Entrada LUT" / "LUT de entrada" / "Input LUT" (a mais à direita do nome)"""
+    for a, b in LABELS:
+        for wd in words:
+            if not _norm(wd["t"]).startswith(b):
+                continue
+            row = [x for x in words if abs(x["y"] - wd["y"]) < wd["h"] and abs(x["x"] - wd["x"]) < 12 * wd["h"]]
+            names = [x for x in row if _norm(x["t"]).startswith((a, b))]
+            if any(_norm(x["t"]).startswith(a) for x in names):
+                return max(names, key=lambda x: x["x"])
+    return None
+
+
 def premiere_window():
     for h, (cls, title) in _windows().items():
         if title.startswith("Adobe Premiere"):
@@ -122,25 +135,30 @@ def open_lut_browse():
     u32.keybd_event(0x12, 0, 2, 0)
     time.sleep(0.8)
     left, top, right, bottom = _rect(pp)
-    target = None
-    for line in ocr(_grab((left, top, right, bottom))):
-        words = [_norm(wd["t"]) for wd in line]
-        for a, b in LABELS:
-            if any(x.startswith(a) for x in words) and any(x.startswith(b) for x in words):
-                last = max(line, key=lambda wd: wd["x"] + wd["w"])
-                target = (left + (last["x"] + last["w"]) / SCALE, top + (last["y"] + last["h"] / 2) / SCALE)
-                break
-        if target:
-            break
-    if not target:
+    words = [wd for line in ocr(_grab((left, top, right, bottom))) for wd in line]
+    label = _label(words)
+    if not label:
         return "Não achei o LUT de entrada do Lumetri na tela."
+    # a lista fica à direita do nome, na mesma altura: clica no texto dela ("Nenhum" ou o LUT atual); sem texto
+    # lido, um pouco à direita do nome. O OCR às vezes junta nome e lista numa linha só: por isso a palavra, não a linha
     dpi = (u32.GetDpiForWindow(pp) or 96) / 96
-    before = set(_windows())
-    _click(target[0] + 50 * dpi, target[1])   # a lista fica logo à direita do nome
+    lx, ly = label["x"] + label["w"], label["y"] + label["h"] / 2
+    right_of = [wd for wd in words if wd["x"] > lx and abs(wd["y"] + wd["h"] / 2 - ly) < label["h"]
+                and wd["x"] - lx < 120 * dpi * SCALE]
+    if right_of:
+        near = min(right_of, key=lambda wd: wd["x"])
+        target = (left + (near["x"] + near["w"] / 2) / SCALE, top + ly / SCALE)
+    else:
+        target = (left + lx / SCALE + 50 * dpi, top + ly / SCALE)
     popup = None
-    for _ in range(15):
-        time.sleep(0.1)
-        popup = next((h for h, v in _windows().items() if v == POPUP and h not in before), None)
+    for _ in range(2):   # o primeiro clique às vezes só ativa o painel
+        before = set(_windows())
+        _click(*target)
+        for _ in range(15):
+            time.sleep(0.1)
+            popup = next((h for h, v in _windows().items() if v == POPUP and h not in before), None)
+            if popup:
+                break
         if popup:
             break
     if not popup:
