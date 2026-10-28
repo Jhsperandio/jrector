@@ -10,12 +10,12 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 - **Aba Color: a cor do DaVinci no Premiere.** Escolha o clipe do DaVinci com a cor feita, selecione o clipe no Premiere e clique em **Copiar cor**.
   - A cor do clipe vira um LUT `.cube` **renderizado pelo próprio DaVinci**: uma imagem com todas as cores recebe a grade do clipe numa timeline temporária (apagada em seguida) e o quadro exportado vira o LUT. Assim entra tudo o que é cor, inclusive OFX como o Color Space Transform, que o "exportar LUT" do DaVinci deixa de fora (com ele a cor saía bem diferente). Não cabe em LUT o que depende da posição na imagem (janelas, máscaras) nem efeitos como desfoque, nitidez e grão. A página, a timeline e o cursor do DaVinci voltam como estavam.
   - O LUT fica na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere, como os vídeos do Downloader (sem projeto salvo, em `Documentos\Jrector\LUTs DaVinci`).
-  - **Prévia:** em cima, o clipe escolhido do DaVinci com a cor dele; embaixo, o clipe selecionado no Premiere com essa mesma cor, como ele vai ficar (muda sozinha quando você seleciona outro clipe no Premiere). As duas usam o LUT, então mostram a cor exatamente como ela chega no Premiere.
-  - O clipe do Premiere ganha um **Lumetri** (em qualquer idioma do Premiere). O script do Premiere não carrega um LUT no Lumetri, então falta um clique: Criativo > Aparência > Procurar… e Ctrl+V (o caminho já fica copiado).
+  - O LUT é robusto a zoom, recorte e efeitos de imagem da grade (marcas de registro na imagem das cores). O "exportar LUT" do DaVinci também é gerado e fica o que chega mais perto do quadro real do clipe.
+  - **Prévia:** em cima, o quadro real do clipe escolhido no DaVinci; embaixo, o clipe selecionado no Premiere com essa cor, como ele vai ficar (muda sozinha quando você seleciona outro clipe no Premiere). A prévia diz se o LUT é **fiel** ou **aproximado** (quando a grade tem efeitos que não cabem num LUT, como grão e halation).
+  - **O LUT entra sozinho no Premiere:** os clipes selecionados ganham um **Lumetri** (em qualquer idioma do Premiere) com o LUT de entrada. O script do Premiere não carrega um LUT no Lumetri, então o Jrector salva o projeto, fecha, grava o LUT no `.prproj` e reabre (alguns segundos, sem render). O projeto de antes fica ao lado, com `.jrector-bak` no fim do nome.
 
 ### Corrigido
-- A extensão **Jrector Link** não abria no Premiere 26.5, que recusa extensões sem assinatura mesmo com o modo de depuração do CEP. Agora ela é assinada (certificado próprio, versão 1.11.0 da extensão). O `build
-ew_cert.ps1` cria um certificado e o `sign_extension.ps1` pede a senha na hora.
+- A extensão **Jrector Link** não abria no Premiere 26.5, que recusa extensões sem assinatura mesmo com o modo de depuração do CEP. Agora ela é assinada (certificado próprio, versão 1.12.0 da extensão). O `build\new_cert.ps1` cria um certificado e o `sign_extension.ps1` pede a senha na hora.
 
 ## [3.8.0] - 2026-10-27
 
