@@ -704,10 +704,15 @@
 "O projeto do Premiere mudou.": "The Premiere project changed.",
 "O Premiere não reabriu o projeto.": "Premiere did not reopen the project.",
 "A prévia ainda está gerando o LUT desse clipe: espere um instante e clique de novo.": "The preview is still generating this clip's LUT: wait a moment and click again.",
-"O clipe selecionado ganha um Cor de Lumetri (o projeto continua aberto)": "The selected clip gets a Lumetri Color (the project stays open)",
-"No Premiere, clique em Cor de Lumetri > Correção básica > LUT de entrada > Procurar…: o Jrector escolhe o LUT e abre sozinho": "In Premiere, click Lumetri Color > Basic Correction > Input LUT > Browse…: Jrector picks the LUT and opens it",
-"✓ Cor de “{0}” pronta: {1}. Agora no Premiere: Correção básica > LUT de entrada > Procurar… (o Jrector escolhe o LUT sozinho).": "✓ Color of “{0}” ready: {1}. Now in Premiere: Basic Correction > Input LUT > Browse… (Jrector picks the LUT).",
 "✓ LUT de “{0}” aplicado no Lumetri do Premiere.": "✓ LUT of “{0}” applied to the Lumetri in Premiere.",
 "Não consegui preencher a janela do Procurar…: o caminho do LUT está copiado, é só Ctrl+V e Enter.": "Couldn't fill the Browse… window: the LUT path is copied, just press Ctrl+V and Enter.",
-"O Procurar… não abriu a tempo. Clique em Copiar cor de novo ou cole o caminho (Ctrl+V) no Procurar….": "Browse… didn't open in time. Click Copy color again or paste the path (Ctrl+V) in Browse…."
+"O Procurar… não abriu a tempo. Clique em Copiar cor de novo ou cole o caminho (Ctrl+V) no Procurar….": "Browse… didn't open in time. Click Copy color again or paste the path (Ctrl+V) in Browse….",
+"O clipe selecionado ganha um Cor de Lumetri com o LUT: o Jrector clica sozinho em LUT de entrada > Procurar… e escolhe o LUT (o projeto continua aberto)": "The selected clip gets a Lumetri Color with the LUT: Jrector clicks Input LUT > Browse… and picks the LUT (the project stays open)",
+"Deixe o Lumetri à vista no Premiere (Controles de efeitos ou Cor de Lumetri, com a Correção básica aberta). Se não der, clique você em Procurar…: o LUT entra sozinho": "Keep Lumetri visible in Premiere (Effect Controls or Lumetri Color, with Basic Correction open). If it fails, click Browse… yourself: the LUT goes in on its own",
+"✓ Cor de “{0}” pronta: {1}. Abrindo o LUT de entrada > Procurar… no Premiere…": "✓ Color of “{0}” ready: {1}. Opening Input LUT > Browse… in Premiere…",
+"{0} Clique em Correção básica > LUT de entrada > Procurar… no Premiere: o Jrector escolhe o LUT sozinho.": "{0} Click Basic Correction > Input LUT > Browse… in Premiere: Jrector picks the LUT.",
+"Premiere não encontrado.": "Premiere not found.",
+"Não achei o LUT de entrada do Lumetri na tela.": "Couldn't find Lumetri's Input LUT on screen.",
+"A lista do LUT de entrada não abriu.": "The Input LUT list didn't open.",
+"Não achei o Procurar… na lista do LUT de entrada.": "Couldn't find Browse… in the Input LUT list."
 }
