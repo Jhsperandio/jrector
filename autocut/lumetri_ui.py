@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import time
 
 from PIL import Image, ImageGrab
@@ -39,9 +40,11 @@ LABELS = (("entrada", "lut"), ("input", "lut"))   # "Entrada LUT" / "LUT de entr
 SECTION = ("correc", "basic")   # "Correção básica" / "Basic Correction" (o OCR às vezes perde o "básica")
 TWIRL = 31   # a setinha que abre/fecha a seção fica ~31 px à esquerda do nome
 BROWSE = ("procur", "brows", "examin")   # só o começo: o OCR erra o fim ("ProcuraL", "Procurar.-")
-SCALE = 3   # o texto dos painéis é pequeno: o OCR acerta mais com a imagem ampliada
+SCALE = 2   # o texto dos painéis é pequeno: o OCR acerta mais com a imagem ampliada (a janela toda: 2x)
+MENU_SCALE = 3   # a lista é pequena e o "Procurar…" precisa de mais (com 2x saía "ProcuraL")
 
-# OCR do Windows (Windows.Media.Ocr) na imagem de $env:JRECTOR_OCR: devolve as linhas com as palavras e posições
+# OCR do Windows (Windows.Media.Ocr) num PowerShell que fica aberto: lê o caminho de uma imagem por linha e responde
+# uma linha de JSON com as linhas do texto (palavras e posições). Aberto uma vez, cada leitura leva menos de 1 s
 OCR_PS = r"""
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
@@ -50,31 +53,58 @@ $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType =
 $as = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and
        $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function Await($op, [Type]$t) { $k = $as.MakeGenericMethod($t).Invoke($null, @($op)); $k.Wait(-1) | Out-Null; $k.Result }
-$f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:JRECTOR_OCR)) ([Windows.Storage.StorageFile])
-$s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-$d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-$e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-$r = Await ($e.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
-$lines = @(foreach ($l in $r.Lines) { ,@(foreach ($x in $l.Words) {
-    $q = $x.BoundingRect; @{ t = $x.Text; x = $q.X; y = $q.Y; w = $q.Width; h = $q.Height } }) })
-$s.Dispose()
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-ConvertTo-Json -InputObject $lines -Depth 4 -Compress
+$e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+while ($null -ne ($p = [Console]::In.ReadLine())) {
+  try {
+    $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+    $s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $r = Await ($e.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
+    $lines = @(foreach ($l in $r.Lines) { ,@(foreach ($x in $l.Words) {
+        $q = $x.BoundingRect; @{ t = $x.Text; x = $q.X; y = $q.Y; w = $q.Width; h = $q.Height } }) })
+    $s.Dispose()
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $lines -Depth 4 -Compress))
+  } catch { [Console]::Out.WriteLine("[]") }
+  [Console]::Out.Flush()
+}
 """
+
+
+_worker = None
+_worker_lock = threading.Lock()
+
+
+def _start():
+    global _worker
+    if _worker is None or _worker.poll() is not None:
+        _worker = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", OCR_PS],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
+    return _worker
+
+
+def warm():
+    """abre o PowerShell do OCR antes de precisar (o Copiar cor chama no clique, enquanto o DaVinci exporta)"""
+    with _worker_lock:
+        _start()
 
 
 def ocr(image):
     """linhas de [{"t", "x", "y", "w", "h"}] com o texto da imagem PIL (posições na própria imagem)"""
-    fd, path = tempfile.mkstemp(suffix=".png", prefix="jrector_ocr_")
+    fd, path = tempfile.mkstemp(suffix=".bmp", prefix="jrector_ocr_")   # BMP: salvar é quase instantâneo
     os.close(fd)
     try:
-        image.save(path)
-        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", OCR_PS],
-                             capture_output=True, timeout=30, env=dict(os.environ, JRECTOR_OCR=path),
-                             creationflags=subprocess.CREATE_NO_WINDOW)
-        text = out.stdout.decode("utf-8", errors="replace").strip()
+        image.convert("RGB").save(path)
+        with _worker_lock:
+            proc = _start()
+            proc.stdin.write((path + "\n").encode("utf-8"))
+            proc.stdin.flush()
+            text = proc.stdout.readline().decode("utf-8", errors="replace").strip()
         lines = json.loads(text) if text else []
+        if isinstance(lines, dict):
+            lines = [lines]
         return [[wd for wd in (ln if isinstance(ln, list) else [ln]) if wd] for ln in lines]
     finally:
         os.remove(path)
@@ -100,14 +130,14 @@ def _rect(h):
     return r.left, r.top, r.right, r.bottom
 
 
-def _grab(box):
+def _grab(box, scale=SCALE):
     im = ImageGrab.grab(box, all_screens=True)
-    return im.resize((im.width * SCALE, im.height * SCALE), Image.LANCZOS)
+    return im.resize((im.width * scale, im.height * scale), Image.LANCZOS)
 
 
 def _click(x, y):
     u32.SetCursorPos(int(x), int(y))
-    time.sleep(0.15)
+    time.sleep(0.05)
     u32.mouse_event(2, 0, 0, 0, 0)   # botão esquerdo: desce
     u32.mouse_event(4, 0, 0, 0, 0)   # sobe
 
@@ -215,8 +245,8 @@ def open_lut_browse():
     for _ in range(3):
         if _front(pp):
             break
-        time.sleep(0.3)
-    time.sleep(0.8)
+        time.sleep(0.2)
+    time.sleep(0.3)
     _log(f"premiere {pp:#x} na frente: {u32.GetForegroundWindow() == pp}, janela {_rect(pp)}")
     left, top, right, bottom = _rect(pp)
     dpi = (u32.GetDpiForWindow(pp) or 96) / 96
@@ -225,8 +255,7 @@ def open_lut_browse():
         shot = _grab((left, top, right, bottom))
         words = [wd for line in ocr(shot) for wd in line]
         label = _label(words)
-        _log(f"{len(words)} palavras; rótulo: {label}", shot.resize((shot.width // SCALE, shot.height // SCALE)),
-             f"premiere{step}.png")
+        _log(f"{len(words)} palavras; rótulo: {label}")
         if label:
             break
         # Lumetri novo vem com as seções fechadas: abre a Correção básica pela setinha; sem ela à vista, rola os
@@ -240,15 +269,17 @@ def open_lut_browse():
             x, y = left + name["x"] / SCALE - TWIRL * dpi, top + (name["y"] + name["h"] / 2) / SCALE
             _log(f"abrindo {name['t']!r} em {(int(x), int(y))}")
             _click(x, y)
-            time.sleep(0.6)
+            time.sleep(0.3)
             continue
         panel = _panel(words)
         if not panel:
+            _log("sem os Controles de efeitos na tela", shot.resize((shot.width // SCALE, shot.height // SCALE)),
+                 "premiere.png")
             break
         opened.add("scrolled")
         _log("rolando os Controles de efeitos")
         _wheel(left + panel[0] / SCALE, top + panel[1] / SCALE, 3)
-        time.sleep(0.5)
+        time.sleep(0.25)
     if not label:
         return "Não achei o LUT de entrada do Lumetri na tela."
     # a lista fica à direita do nome, na mesma altura: clica no texto dela ("Nenhum" ou o LUT atual); sem texto
@@ -279,12 +310,12 @@ def open_lut_browse():
          f"{[v for h, v in _windows().items() if h not in before]}")
     if not popup:
         return "A lista do LUT de entrada não abriu."
-    time.sleep(0.3)
+    time.sleep(0.15)
     pl, pt, pr, pb = _rect(popup)
-    for line in ocr(_grab((pl, pt, pr, pb))):
+    for line in ocr(_grab((pl, pt, pr, pb), MENU_SCALE)):
         for wd in line:
             if _norm(wd["t"]).startswith(BROWSE):
-                _click(pl + (wd["x"] + wd["w"] / 2) / SCALE, pt + (wd["y"] + wd["h"] / 2) / SCALE)
+                _click(pl + (wd["x"] + wd["w"] / 2) / MENU_SCALE, pt + (wd["y"] + wd["h"] / 2) / MENU_SCALE)
                 return ""
     u32.keybd_event(0x1B, 0, 0, 0)   # Esc: fecha a lista
     u32.keybd_event(0x1B, 0, 2, 0)

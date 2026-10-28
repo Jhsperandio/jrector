@@ -433,6 +433,8 @@ class Color:
             return
         self._busy = True
         self.btn_copy.set_enabled(False)
+        if premiere:   # o OCR que acha o Procurar… já fica aberto enquanto o DaVinci exporta
+            threading.Thread(target=lumetri_ui.warm, daemon=True).start()
 
         def exported(res):
             if not res.get("ok"):
@@ -489,7 +491,7 @@ class Color:
                                done=lambda ok: self.root.after(0, lambda: self._filled(name, ok)))
 
             def browse():
-                time.sleep(0.5)   # o Premiere mostra o Lumetri novo nos Controles de efeitos
+                time.sleep(0.2)   # o Premiere mostra o Lumetri novo nos Controles de efeitos
                 try:
                     why = lumetri_ui.open_lut_browse()
                 except Exception as e:  # noqa: BLE001

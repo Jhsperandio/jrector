@@ -115,7 +115,7 @@ class Filler:
             for dlg in open_dialogs(self.exe):
                 if dlg in job["seen"]:
                     continue
-                time.sleep(0.4)   # deixa a janela terminar de montar os campos
+                time.sleep(0.2)   # deixa a janela terminar de montar os campos
                 ok = fill(dlg, job["path"])
                 with self._lock:
                     if self._job is job:
@@ -123,7 +123,7 @@ class Filler:
                 if job["done"]:
                     job["done"](ok)
                 return
-            time.sleep(0.25)
+            time.sleep(0.1)
         with self._lock:
             if self._job is job:
                 self._job = None
