@@ -23,7 +23,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from . import preview, zoompreset
 from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FIELD, FONT, MARGIN_FG, MUTED, PANEL, TEXT,
-                  RoundFrame, Slider, ThinScrollbar, Toggle, info_icon, make_button)
+                  ResizeGrip, RoundFrame, Slider, ThinScrollbar, Toggle, info_icon, make_button)
 
 LIB_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Jrector", "Galeria")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "gallery.json")
@@ -1002,6 +1002,7 @@ class Gallery:
         # a linha branca anda durante a prévia
         self.p_bar = tk.Canvas(f, height=58, bg=G("#0b0b0b"), highlightthickness=0, cursor="sb_h_double_arrow")
         self.p_bar.pack(fill="x", pady=(4, 0))
+        ResizeGrip(f, self.p_bar, "gallery_bar", 58, 36, 180, PANEL).pack(fill="x")
         self.p_bar.bind("<Button-1>", self._pick_mark)
         self.p_bar.bind("<B1-Motion>", self._move_mark)
         self.p_bar.bind("<ButtonRelease-1>", lambda e: (self._save_cfg(), self._play_selected()))

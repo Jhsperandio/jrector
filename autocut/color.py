@@ -20,7 +20,7 @@ import time
 import tkinter as tk
 
 from . import filedialog, lumetri_ui
-from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, RoundFrame, ThinScrollbar,
+from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, ResizeGrip, RoundFrame, ThinScrollbar,
                   info_icon, make_button, tr)
 
 LUT_FOLDER = "LUTs DaVinci"   # como o Downloader: ao lado do .prproj aberto; sem projeto salvo, em Documentos\Jrector
@@ -73,6 +73,8 @@ class Color:
         self.tl_label.pack(fill="x")
         wrap = tk.Frame(f, bg=FIELD, highlightthickness=1, highlightbackground=BORDER)
         wrap.pack(fill="x", pady=(6, 0))
+        wrap.pack_propagate(False)   # a altura é a da alça embaixo da lista (o usuário arrasta)
+        ResizeGrip(f, wrap, "color_list", 140, 60, 420, PANEL).pack(fill="x")
         self.listbox = tk.Listbox(wrap, bg=FIELD, fg=TEXT, selectbackground=ACCENT, selectforeground="white",
                                   activestyle="none", relief="flat", highlightthickness=0, font=(FONT, 10),
                                   exportselection=False, height=6)

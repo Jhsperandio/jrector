@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import engine, link, paths, preview, ytdl
 from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
-                  MUTED, PANEL, TEXT, RoundFrame, ThinScrollbar, Toggle, Tooltip, TkinterDnD, info_icon, make_button,
+                  MUTED, PANEL, TEXT, ResizeGrip, RoundFrame, ThinScrollbar, Toggle, Tooltip, TkinterDnD, info_icon, make_button,
                   round_rect)
 
 try:
@@ -289,10 +289,14 @@ class Downloader:
         make_button(top, "✕", self.close_trim, small=True).pack(side="right")
         self.t_view = tk.Canvas(f, height=TRIM_H, bg=G("#0b0b0b"), highlightthickness=0)
         self.t_view.pack(fill="x", pady=(6, 0))
+        grip = ResizeGrip(f, self.t_view, "downloader_trim", 225, 120, 540, PANEL, on_resize=self._trim_resize)
+        grip.pack(fill="x")
+        self._trim_size(grip.h)
         # barra de tempo: colchetes azuis = início e fim do trecho; a linha branca = onde o vídeo está.
         # Clique perto de um colchete para movê-lo; em qualquer outro ponto, o vídeo vai para lá
         self.t_bar = tk.Canvas(f, height=46, bg=G("#0b0b0b"), highlightthickness=0, cursor="sb_h_double_arrow")
         self.t_bar.pack(fill="x", pady=(4, 0))
+        ResizeGrip(f, self.t_bar, "downloader_bar", 46, 30, 160, PANEL).pack(fill="x")
         self.t_bar.bind("<Button-1>", self._trim_press)
         self.t_bar.bind("<B1-Motion>", self._trim_drag)
         self.t_bar.bind("<ButtonRelease-1>", self._trim_release)
@@ -359,6 +363,18 @@ class Downloader:
         self.trim = None
         self.trim_box.pack_forget()
 
+    def _trim_size(self, h):
+        """tamanho da prévia do trecho (16:9) pela altura que o usuário deixou na alça"""
+        global TRIM_W, TRIM_H
+        TRIM_H, TRIM_W = h, round(h * 16 / 9)
+        self.tplayer.size = (TRIM_W, TRIM_H)
+
+    def _trim_resize(self, h):
+        self._trim_stop()
+        self._trim_size(h)
+        if self.trim and self.trim["meta"]:
+            self._trim_frame(self.trim["pos"])
+
     def _trim_message(self, text, color=MUTED):
         c = self.t_view
         c.delete("all")
@@ -397,19 +413,21 @@ class Downloader:
 
     def _trim_cover(self, token, url):
         """ao abrir, a miniatura do YouTube (o primeiro quadro costuma ser preto); sem ela, o quadro do início"""
+        size = (TRIM_W, TRIM_H)
+
         def work():
             try:
                 from io import BytesIO
                 from PIL import Image
                 img = Image.open(BytesIO(urllib.request.urlopen(url, timeout=10).read())).convert("RGB")
-                img.thumbnail((TRIM_W, TRIM_H))
-                back = Image.new("RGB", (TRIM_W, TRIM_H), (16, 18, 22))
-                back.paste(img, ((TRIM_W - img.width) // 2, (TRIM_H - img.height) // 2))
+                img.thumbnail(size)
+                back = Image.new("RGB", size, (16, 18, 22))
+                back.paste(img, ((size[0] - img.width) // 2, (size[1] - img.height) // 2))
                 data = back.tobytes()
             except Exception:  # noqa: BLE001 - sem miniatura: mostra o quadro do início
                 self.root.after(0, lambda: self._trim_frame(0.0) if token == self._trim_token else None)
                 return
-            self.root.after(0, lambda: self._trim_show(self._frame_req, token, data))
+            self.root.after(0, lambda: self._trim_show(self._frame_req, token, data, size))
 
         if url:
             threading.Thread(target=work, daemon=True).start()
@@ -422,19 +440,19 @@ class Downloader:
         if not t or not t["meta"] or not ffmpeg:
             return
         self._frame_req += 1
-        req, token, meta = self._frame_req, self._trim_token, t["meta"]
+        req, token, meta, size = self._frame_req, self._trim_token, t["meta"], (TRIM_W, TRIM_H)
 
         def work():
-            data = preview.grab_frame(meta["video_url"], at, ffmpeg, (TRIM_W, TRIM_H), meta["video_args"])
+            data = preview.grab_frame(meta["video_url"], at, ffmpeg, size, meta["video_args"])
             if data:
-                self.root.after(0, lambda: self._trim_show(req, token, data))
+                self.root.after(0, lambda: self._trim_show(req, token, data, size))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _trim_show(self, req, token, data):
-        if req != self._frame_req or token != self._trim_token or self._t_active:
+    def _trim_show(self, req, token, data, size):
+        if req != self._frame_req or token != self._trim_token or self._t_active or size != (TRIM_W, TRIM_H):
             return
-        self._t_img = tk.PhotoImage(data=b"P6 %d %d 255\n" % (TRIM_W, TRIM_H) + data, format="PPM")
+        self._t_img = tk.PhotoImage(data=b"P6 %d %d 255\n" % size + data, format="PPM")
         c = self.t_view
         c.delete("all")
         c.create_image(c.winfo_width() // 2, c.winfo_height() // 2, image=self._t_img)
