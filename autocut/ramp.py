@@ -14,7 +14,7 @@ from tkinter import simpledialog
 
 from . import curves
 from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, FONT, MUTED, PANEL, TEXT, RoundFrame, Slider,
-                  Tooltip, info_icon, make_button)
+                  ResizeGrip, Tooltip, info_icon, make_button)
 
 STATE_FILE = os.path.join(CONFIG_DIR, "ramp.json")
 CURVE_COLOR = "#1fa1e8"
@@ -68,6 +68,7 @@ class Ramp:
         # prévia: uma bolinha andando com a curva, e o rastro mostra a velocidade
         self.preview = tk.Canvas(r, height=46, bg=BG, highlightthickness=0)
         self.preview.pack(fill="x", padx=16, pady=(2, 0))
+        ResizeGrip(r, self.preview, "ramp_preview", 46, 30, 160, BG).pack(fill="x", padx=16)
 
         box = RoundFrame(r, PANEL, radius=16, padx=10, pady=10, stretch=True)
         box.pack(fill="both", expand=True, padx=16, pady=(6, 0))
@@ -295,7 +296,7 @@ class Ramp:
         """bolinha andando na velocidade da curva + rastro (pontos mais espaçados = mais rápido)"""
         c = self.preview
         try:
-            w = c.winfo_width()
+            w, cy = c.winfo_width(), c.winfo_height() // 2
         except tk.TclError:
             return
         c.delete("all")
@@ -309,10 +310,10 @@ class Ramp:
             for k in range(0, 25):
                 y = ys[int(k / 24 * n)]
                 x = x0 + (x1 - x0) * y
-                c.create_oval(x - 2, 21, x + 2, 25, fill=G("#555555"), outline="")
+                c.create_oval(x - 2, cy - 2, x + 2, cy + 2, fill=G("#555555"), outline="")
             y = ys[int(u * n)]
             x = x0 + (x1 - x0) * y
-            c.create_oval(x - 6, 17, x + 6, 29, fill=CURVE_COLOR, outline="")
+            c.create_oval(x - 6, cy - 6, x + 6, cy + 6, fill=CURVE_COLOR, outline="")
         self.root.after(16 if self.parent.winfo_ismapped() else 250, self._animate)
 
     # ---------- edição com o mouse ----------

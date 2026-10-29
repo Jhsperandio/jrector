@@ -731,5 +731,6 @@
 "O atualizador não tem o token de acesso ao repositório.": "The updater doesn't have the repository access token.",
 "O GitHub respondeu {0}.": "GitHub answered {0}.",
 "Atualização cancelada.": "Update cancelled.",
-"O download da atualização veio incompleto.": "The update download was incomplete."
+"O download da atualização veio incompleto.": "The update download was incomplete.",
+"Arraste para mudar a altura (duplo clique volta ao tamanho padrão)": "Drag to change the height (double-click goes back to the default size)"
 }

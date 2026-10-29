@@ -489,6 +489,78 @@ class ThinScrollbar(tk.Canvas):
         round_rect(self, 2, y1 + 2, 8, y2 - 2, 3, fill=self.color, outline=self.color)
 
 
+SIZES_FILE = os.path.join(CONFIG_DIR, "sizes.json")
+
+
+def _load_sizes():
+    try:
+        with open(SIZES_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+UI_SIZES = _load_sizes()   # altura de cada painel que o usuário ajustou arrastando a alça embaixo dele
+
+
+class ResizeGrip(tk.Canvas):
+    """Alça fina embaixo de um painel: arrastar muda a altura dele; duplo clique volta ao tamanho padrão.
+
+    A altura (em pixels, entre lo e hi) fica em sizes.json com o nome key e já é aplicada ao criar a alça.
+    on_resize(h), se houver, é chamado ao soltar, para o painel refazer o que depende da altura.
+    """
+
+    def __init__(self, parent, target, key, default, lo, hi, bg, on_resize=None):
+        super().__init__(parent, height=10, bg=bg, highlightthickness=0, cursor="sb_v_double_arrow")
+        self.target, self.key, self.default, self.lo, self.hi = target, key, default, lo, hi
+        self.on_resize, self.color, self._grab = on_resize, BORDER, None
+        self.h = self._clamp(UI_SIZES.get(key, default))
+        target.configure(height=self.h)
+        Tooltip(self, "Arraste para mudar a altura (duplo clique volta ao tamanho padrão)")
+        self.bind("<Configure>", lambda e: self.draw())
+        self.bind("<Enter>", lambda e: self._paint(MUTED))
+        self.bind("<Leave>", lambda e: self._paint(BORDER))
+        self.bind("<ButtonPress-1>", lambda e: setattr(self, "_grab", (e.y_root, self.h)))
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", lambda e: self._done())
+        self.bind("<Double-Button-1>", lambda e: self._set(self.default))
+
+    def _clamp(self, h):
+        try:
+            return int(max(self.lo, min(self.hi, float(h))))
+        except (TypeError, ValueError):
+            return self.default
+
+    def _paint(self, color):
+        self.color = color
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        w = self.winfo_width()
+        self.create_line(w / 2 - 20, 5, w / 2 + 20, 5, fill=self.color, width=3, capstyle="round")
+
+    def _set(self, h):
+        self.h = self._clamp(h)
+        self.target.configure(height=self.h)
+
+    def _drag(self, e):
+        if self._grab:
+            self._set(self._grab[1] + e.y_root - self._grab[0])
+
+    def _done(self):
+        self._grab = None
+        UI_SIZES[self.key] = self.h
+        try:
+            os.makedirs(CONFIG_DIR, exist_ok=True)
+            with open(SIZES_FILE, "w", encoding="utf-8") as fh:
+                json.dump(UI_SIZES, fh, indent=2)
+        except OSError:
+            pass
+        if self.on_resize:
+            self.on_resize(self.h)
+
+
 def ms_field(parent, var, bg, unit="ms"):
     box = RoundFrame(parent, FIELD, radius=9, padx=8, pady=3, outline=BORDER, fill_x=False)
     entry = tk.Entry(box.inner, textvariable=var, width=6, bg=FIELD, fg=TEXT, insertbackground=TEXT,
@@ -669,13 +741,14 @@ class App:
         # forma de onda principal
         self.canvas = tk.Canvas(root, height=140, bg=PANEL, highlightthickness=0, cursor="sb_h_double_arrow")
         self.canvas.pack(fill="x", padx=16, pady=(10, 0))
+        ResizeGrip(root, self.canvas, "autocut_wave", 140, 60, 420, BG).pack(fill="x", padx=16)
         self.canvas.bind("<Configure>", lambda e: self.schedule_update())
         self.canvas.bind("<Button-1>", self.on_drag_start)
         self.canvas.bind("<B1-Motion>", self.on_drag)
         self.canvas.bind("<Double-Button-1>", self.on_wave_double)
 
         legend = tk.Frame(root, bg=BG)
-        legend.pack(fill="x", padx=16, pady=6)
+        legend.pack(fill="x", padx=16, pady=(0, 6))
         for color, label in ((MARGIN_FG, "Margens"), (CUT_FG, "Silêncios"), (MIN_LINE, "Vol. mín."),
                              (MAX_LINE, "Vol. máx."), (REPEAT_FG, "Repetidas"), (FAIL_FG, "Falhas")):
             sw = tk.Canvas(legend, width=14, height=14, bg=BG, highlightthickness=0)
@@ -688,6 +761,7 @@ class App:
 
         self.overview = tk.Canvas(root, height=44, bg=OVERVIEW_BG, highlightthickness=0, cursor="hand2")
         self.overview.pack(fill="x", padx=16)
+        ResizeGrip(root, self.overview, "autocut_overview", 44, 24, 160, BG).pack(fill="x", padx=16)
         self.overview.bind("<Button-1>", lambda e: self.on_overview(e, animate=True))
         self.overview.bind("<B1-Motion>", self.on_overview)
         self.overview.bind("<Configure>", lambda e: self.schedule_update())
@@ -700,6 +774,7 @@ class App:
         self._demo_until = 0.0
         self._demo_job = None
         self.result.pack(fill="x", padx=16, pady=(6, 0))
+        ResizeGrip(root, self.result, "autocut_result", 70, 40, 240, BG).pack(fill="x", padx=16)
         self.result.bind("<Configure>", lambda e: self.schedule_update())
         self._build_player(root)
         zoom = tk.Frame(times, bg=BG)
