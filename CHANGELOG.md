@@ -4,6 +4,14 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.9.2] - 2026-10-29
+
+### Adicionado
+- **Altura dos painéis ajustável.** Embaixo de cada painel de altura fixa há uma alça fina: arraste para cima ou para baixo para mudar a altura, e dê duplo clique para voltar ao tamanho padrão. O tamanho fica guardado (`sizes.json` na pasta de dados) para a próxima vez. Vale para a forma de onda, a visão geral e o resultado do Autocut; a prévia do vídeo e a barra de tempo do Downloader; a barra de tempo da Galeria; a prévia do SpeedRamp; e a lista de clipes do Color.
+
+### Mudado
+- A forma de onda do Autocut começa mais baixa (140 px em vez de 180).
+
 ## [3.9.1] - 2026-10-28
 
 ### Adicionado
