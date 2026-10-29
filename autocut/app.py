@@ -667,7 +667,7 @@ class App:
         self._build_footer(footer)
 
         # forma de onda principal
-        self.canvas = tk.Canvas(root, height=180, bg=PANEL, highlightthickness=0, cursor="sb_h_double_arrow")
+        self.canvas = tk.Canvas(root, height=140, bg=PANEL, highlightthickness=0, cursor="sb_h_double_arrow")
         self.canvas.pack(fill="x", padx=16, pady=(10, 0))
         self.canvas.bind("<Configure>", lambda e: self.schedule_update())
         self.canvas.bind("<Button-1>", self.on_drag_start)
