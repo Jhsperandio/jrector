@@ -4,12 +4,13 @@ import os
 import queue
 import subprocess
 import threading
+import time
 import tkinter as tk
 import urllib.request
 from tkinter import filedialog, messagebox, ttk
 
-from . import engine, link, paths, preview, ytdl
-from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
+from . import engine, filmcraft, link, paths, preview, ytdl
+from .app import (EDITOR_NAMES, G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, DND_FILES, FIELD, FONT, MARGIN_FG, MAX_LINE,
                   MUTED, PANEL, TEXT, ResizeGrip, RoundFrame, ThinScrollbar, Toggle, Tooltip, TkinterDnD, info_icon, make_button,
                   round_rect)
 
@@ -729,7 +730,11 @@ class Downloader:
         self.link_dot.create_oval(1, 1, 11, 11, fill=fill, outline=fill)
 
     def _switch_editor(self):
-        self.link_pref = "resolve" if self.link_pref == "premiere" else "premiere"
+        """Passa para o próximo editor aberto (Premiere, DaVinci, FilmCraft)."""
+        names = [n for n, _ in self._editors()]
+        if names:
+            current = names.index(self.link_pref) if self.link_pref in names else 0
+            self.link_pref = names[(current + 1) % len(names)]
         self._link_tick()
 
     def _start_link(self):
@@ -745,7 +750,26 @@ class Downloader:
             self.resolve = link.ResolveLink()
             self._resolve_jobs = queue.Queue()
             threading.Thread(target=self._resolve_loop, daemon=True).start()
+        if self.host is not None:
+            self.filmcraft = self.host.cut.filmcraft
+        else:
+            self.filmcraft = filmcraft.FilmCraftLink()
+            self._own_fc_state = None
+
+            def fc_loop():
+                while True:
+                    try:
+                        self._own_fc_state = self.filmcraft.snapshot()
+                    except Exception:  # noqa: BLE001
+                        self._own_fc_state = None
+                    time.sleep(1.5)
+
+            threading.Thread(target=fc_loop, daemon=True).start()
         self.root.after(800, self._link_tick)
+
+    @property
+    def _filmcraft_state(self):
+        return self.host.cut._filmcraft_state if self.host is not None else self._own_fc_state
 
     @property
     def _resolve_state(self):
@@ -789,26 +813,28 @@ class Downloader:
             except queue.Empty:
                 pass
 
+    def _editors(self):
+        """Editores abertos e prontos: [(nome, estado)]."""
+        r = self._resolve_state if self._resolve_state and not self._resolve_state.get("error") else None
+        return [(n, st) for n, st in (("premiere", self.premiere.snapshot()), ("resolve", r),
+                                      ("filmcraft", self._filmcraft_state)) if st]
+
     def target(self):
         """Editor que vai receber os vídeos: (nome, estado) ou (None, None)."""
-        p = self.premiere.snapshot()
-        r = self._resolve_state if self._resolve_state and not self._resolve_state.get("error") else None
-        if p and r:
-            return ("resolve", r) if self.link_pref == "resolve" else ("premiere", p)
-        if p:
-            return "premiere", p
-        if r:
-            return "resolve", r
-        return None, None
+        editors = self._editors()
+        if not editors:
+            return None, None
+        return next(((n, st) for n, st in editors if n == self.link_pref), editors[0])
 
     def _link_tick(self):
         if self._link_job:
             self.root.after_cancel(self._link_job)
         self._link_job = self.root.after(1500, self._link_tick)
         app_name, state = self.target()
-        both = self.premiere.snapshot() and self._resolve_state and not self._resolve_state.get("error")
-        if both:
-            self.btn_switch.set_text("⇄ DaVinci" if app_name == "premiere" else "⇄ Premiere")
+        names = [n for n, _ in self._editors()]
+        if len(names) > 1:
+            following = names[(names.index(app_name) + 1) % len(names)]
+            self.btn_switch.set_text("⇄ " + EDITOR_NAMES[following])
             if not self._switch_shown:
                 self.btn_switch.pack(side="right")
                 self._switch_shown = True
@@ -828,7 +854,7 @@ class Downloader:
                                        fg=MUTED)
             self._refresh_dest()
             return
-        name = "Premiere" if app_name == "premiere" else "DaVinci"
+        name = EDITOR_NAMES[app_name]
         self._dot(True)
         self._refresh_dest()
         self.link_label.config(text=f"{name} · {state.get('project') or 'projeto sem nome'} · pasta "
@@ -844,6 +870,9 @@ class Downloader:
         elif app_name == "resolve":
             self._resolve_jobs.put((lambda: self.resolve.import_media(paths, bin_name),
                                     lambda result: done(result, "DaVinci")))
+        elif app_name == "filmcraft":
+            threading.Thread(target=lambda: done(self.filmcraft.import_media(paths, bin_name), "FilmCraft"),
+                             daemon=True).start()
         else:
             done({"ok": False, "error": "nenhum editor aberto"}, None)
 
@@ -1145,6 +1174,13 @@ class Downloader:
                             f"Salvando ao lado do projeto “{os.path.basename(project)}”, na pasta “{bin_name}”. "
                             "Cada projeto novo ganha a sua pasta automaticamente.")
                 return self.folder.get(), ("Salve o projeto do Premiere para sincronizar — por enquanto, usando a "
+                                           "pasta escolhida acima.")
+            if app_name == "filmcraft":
+                project = (self._filmcraft_state or {}).get("path")
+                if project and os.path.isabs(project):
+                    return (os.path.join(os.path.dirname(project), bin_name),
+                            f"Salvando ao lado do projeto “{os.path.basename(project)}”, na pasta “{bin_name}”.")
+                return self.folder.get(), ("Salve o projeto do FilmCraft para sincronizar — por enquanto, usando a "
                                            "pasta escolhida acima.")
             if app_name == "resolve":
                 return self.folder.get(), ("O DaVinci guarda os projetos num banco de dados (sem pasta), então "

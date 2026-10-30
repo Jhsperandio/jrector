@@ -42,10 +42,18 @@ def current_mods():
 
 
 DV_KINDS = ("dvfx", "dvtrans", "dvatrans", "drx", "dvsave")   # itens do Finder que são do DaVinci
+FC_KINDS = ("fcfx", "fcafx", "fcvtrans", "fcatrans", "fcpreset", "fclook")   # itens do Finder que são do FilmCraft
+
+
+def host_of(kind):
+    """editor de um item do Finder: "resolve", "filmcraft", "premiere" (ou None para a Galeria, que vale nos três)"""
+    if kind == "lib":
+        return None
+    return "resolve" if kind in DV_KINDS else "filmcraft" if kind in FC_KINDS else "premiere"
 
 
 def front_editor():
-    """"premiere", "resolve" ou None, conforme a janela que está na frente."""
+    """"premiere", "resolve", "filmcraft" ou None, conforme a janela que está na frente."""
     hwnd = user32.GetForegroundWindow()
     buf = ctypes.create_unicode_buffer(256)
     user32.GetWindowTextW(hwnd, buf, 256)
@@ -53,6 +61,8 @@ def front_editor():
         return "premiere"
     if buf.value.startswith("DaVinci Resolve"):
         return "resolve"
+    if buf.value.startswith("FilmCraft"):
+        return "filmcraft"
     return None
 
 
@@ -62,10 +72,7 @@ def premiere_in_front():
 
 def editor_for(binding):
     """editor em que o atalho vale; None = qualquer um (presets da Galeria funcionam nos dois)"""
-    kind = str(binding.get("kind", ""))
-    if kind == "lib":
-        return None
-    return "resolve" if kind in DV_KINDS else "premiere"
+    return host_of(str(binding.get("kind", "")))
 
 
 class KeyHook(threading.Thread):

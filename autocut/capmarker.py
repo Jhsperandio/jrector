@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from . import chapters, engine, failures, link, repeats
-from .app import (G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
+from .app import (EDITOR_NAMES, G, ON_FG, TStringVar, tr, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, BG, BORDER, CARD, CONFIG_DIR, CUT_FG, FIELD, FONT, MUTED, PANEL, TEXT,
                   RoundFrame, Slider, ThinScrollbar, Tooltip, info_icon, make_button)
 from .downloader import ProgressBar
 
@@ -206,14 +206,15 @@ class CapMarker:
 
     @staticmethod
     def _editor(state):
-        return "DaVinci" if state and state.get("app") == "resolve" else "Premiere"
+        return EDITOR_NAMES.get((state or {}).get("app"), "Premiere")
 
     def _tick(self):
         self.root.after(1500, self._tick)
         state = self.host.cut.link_state   # o mesmo editor do Autocut (⇄ troca quando os dois estão abertos)
         self._dot(bool(state))
         if not state:
-            self.link_label.config(text="Abra o Premiere (com a extensão Jrector Link) ou o DaVinci", fg=MUTED)
+            self.link_label.config(text="Abra o Premiere (com a extensão Jrector Link), o DaVinci ou o FilmCraft",
+                                   fg=MUTED)
         elif not state.get("timeline"):
             self.link_label.config(text=f"{self._editor(state)} · nenhuma timeline aberta", fg=TEXT)
         else:
@@ -425,7 +426,7 @@ class CapMarker:
         if not found:
             return
         app_name, seq = self.result_seq
-        editor = "DaVinci" if app_name == "resolve" else "Premiere"
+        editor = EDITOR_NAMES.get(app_name, "Premiere")
         job = {"sequenceId": seq, "color": max(0, self.color),
                "markers": [{"start": c.start, "end": c.end, "name": c.title,
                             "color": chapter_color(self.color, i - 1),
@@ -435,7 +436,10 @@ class CapMarker:
         self.status.set(f"Criando os marcadores no {editor}…")
         done = lambda result: self.root.after(0, lambda: self._marked(result, editor))
 
-        if app_name == "resolve":
+        if app_name == "filmcraft":
+            threading.Thread(target=lambda: done(self.host.cut.filmcraft.set_markers(job["markers"], seq)),
+                             daemon=True).start()
+        elif app_name == "resolve":
             # o DaVinci só aceita chamadas da thread dele: vai pela fila do Autocut
             cut = self.host.cut
             cut._resolve_jobs.put((lambda: cut.resolve.set_markers(job["markers"], seq), done))

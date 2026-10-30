@@ -385,7 +385,7 @@ class Gallery:
                 else (f"O projeto do DaVinci ainda não tem a pasta “Jrector Galeria”: clique em Abrir pasta para criar em "
                       f"{self._dv_media[self.dv_project]}.") if self._dv_media.get(self.dv_project)
                 else "Procurando a pasta da Galeria do projeto do DaVinci…" if self.dv_project
-                else "Nenhum projeto aberto no Premiere ou no DaVinci."))
+                else "Nenhum projeto aberto no Premiere, no DaVinci ou no FilmCraft."))
 
     def _check_project(self):
         """o projeto aberto mudou? acha a pasta "Jrector Galeria" dele (Premiere: perto do .prproj;
@@ -397,7 +397,9 @@ class Gallery:
         if getattr(self, "_save_label", None) != label:
             self._save_label = label
             self.save_btn.set_text(label)
-        state = None if on_davinci else cut.premiere.snapshot()
+        # FilmCraft: a pasta "Jrector Galeria" fica perto do .fcproj, como no Premiere
+        on_filmcraft = (cut.link_state or {}).get("app") == "filmcraft"
+        state = None if on_davinci else cut.link_state if on_filmcraft else cut.premiere.snapshot()
         prproj = (state or {}).get("path") or None
         dv = None
         if not prproj:
@@ -1617,7 +1619,7 @@ class Gallery:
         cut = self.host.cut
         state = cut.link_state
         if not state:
-            self.status.set("Abra o Premiere (ou o DaVinci) para inserir.")
+            self.status.set("Abra o Premiere, o DaVinci ou o FilmCraft para inserir.")
             return
         if not it.get("projectSeqId") and not it.get("dvId") and not os.path.exists(it["path"]):
             self.status.set(f"“{it['name']}” não está mais na pasta da Galeria.")
@@ -1645,6 +1647,23 @@ class Gallery:
             strength = float(self.scales.get(it["key"], 100) or 100) / 100
             stretch = float(self.times.get(it["key"], 100) or 100) / 100
             cut._resolve_jobs.put((lambda: cut.resolve.dv_zoom_apply(preset, strength, stretch), finish))
+            return
+        if state.get("app") == "filmcraft":
+            if it["kind"] not in ("audio", "visual"):
+                self.status.set("No FilmCraft a Galeria insere SFX e mídia; sequências e MOGRTs são do Premiere.")
+                return
+            st, en = self._trim(it) if self.meta.get(it["key"]) else (0.0, 0.0)
+            en = float(self.ends.get(it["key"], 0) or 0) and en
+            gain = float(self.gains.get(it["key"], 0) or 0)
+            anchor = self._anchor(it)
+            job = self.job_for(it)
+
+            def fc_work():
+                path = self._copy_to_project(it)
+                finish(cut.filmcraft.insert_media(path, it["kind"] == "audio", st, en, gain, anchor, job["scale"],
+                                                  job["dx"], job["dy"]))
+
+            threading.Thread(target=fc_work, daemon=True).start()
             return
         if state.get("app") == "resolve":
             if it["kind"] not in ("audio", "visual"):
