@@ -12,7 +12,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
-from . import engine, export, failures, link, paths, player, repeats, settings
+from . import engine, export, failures, filmcraft, link, paths, player, repeats, settings
 from .i18n import TStringVar, tr
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
@@ -125,6 +125,9 @@ MODES = [
     ("mute", "Silenciar o áudio dos silêncios"),
     ("gap", "Remover silêncios mas manter os espaços"),
 ]
+
+
+EDITOR_NAMES = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
 
 
 def load_config():
@@ -1438,7 +1441,7 @@ class App:
         self.btn_apply.pack(side="right")
         self.link_pref = self.cfg.get("link_pref", "premiere")
         self.btn_switch = make_button(bar, "⇄", self._switch_editor, small=True)
-        Tooltip(self.btn_switch, "Premiere e DaVinci estão abertos: clique para trocar o editor usado.")
+        Tooltip(self.btn_switch, "Mais de um editor está aberto: clique para trocar o editor usado.")
         self._switch_shown = False
         self.link_follow = tk.BooleanVar(value=self.cfg.get("link_follow", True))
         tk.Label(bar, text="Acompanhar", bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="right", padx=(4, 10))
@@ -1446,11 +1449,17 @@ class App:
         self.link_state = None
         self._link_files = []
         self._resolve_state = None
+        self._filmcraft_state = None
+        self._editors = []
         self._link_busy = False
         self._draw_link_dot(False)
 
     def _switch_editor(self):
-        self.link_pref = "resolve" if self.link_pref == "premiere" else "premiere"
+        """Passa para o próximo editor aberto (Premiere, DaVinci, FilmCraft)."""
+        if self._editors:
+            names = [n for n, _ in self._editors]
+            current = names.index(self.link_pref) if self.link_pref in names else 0
+            self.link_pref = names[(current + 1) % len(names)]
         self._link_files = []
         self._link_tick()
 
@@ -1477,7 +1486,18 @@ class App:
         self.resolve = link.ResolveLink()
         self._resolve_jobs = queue.Queue()
         threading.Thread(target=self._resolve_loop, daemon=True).start()
+        self.filmcraft = filmcraft.FilmCraftLink()
+        threading.Thread(target=self._filmcraft_loop, daemon=True).start()
         self.root.after(1000, self._link_tick)
+
+    def _filmcraft_loop(self):
+        """Lê a sequência do FilmCraft a cada 1,5 s, fora da interface (o canal dele aceita qualquer thread)."""
+        while True:
+            try:
+                self._filmcraft_state = self.filmcraft.snapshot()
+            except Exception:  # noqa: BLE001 - um FilmCraft fechando no meio da leitura não derruba o laço
+                self._filmcraft_state = None
+            time.sleep(1.5)
 
     def _install_premiere_extension(self):
         """Copia a extensão Jrector Link para a pasta de extensões do Premiere (só se mudou)."""
@@ -1561,11 +1581,16 @@ class App:
         premiere_state = self.premiere.snapshot() if hasattr(self, "premiere") else None
         resolve_state = self._resolve_state
         resolve_ok = resolve_state if resolve_state and not resolve_state.get("error") else None
-        if premiere_state and resolve_ok:
-            state = resolve_ok if self.link_pref == "resolve" else premiere_state
-            self._show_switch(True, "⇄ Premiere" if state is resolve_ok else "⇄ DaVinci")
+        editors = [(n, st) for n, st in (("premiere", premiere_state), ("resolve", resolve_ok),
+                                         ("filmcraft", self._filmcraft_state)) if st]
+        self._editors = editors
+        if len(editors) > 1:
+            names = [n for n, _ in editors]
+            at = names.index(self.link_pref) if self.link_pref in names else 0
+            state = editors[at][1]
+            self._show_switch(True, "⇄ " + EDITOR_NAMES[names[(at + 1) % len(names)]])
         else:
-            state = premiere_state or resolve_ok
+            state = editors[0][1] if editors else None
             self._show_switch(False)
         self.link_state = state
         if state is None:
@@ -1582,9 +1607,10 @@ class App:
                                        fg=MAX_LINE)
             else:
                 self._draw_link_dot(False)
-                self.link_label.config(text="Nenhum editor conectado (abra o Premiere ou o DaVinci)", fg=MUTED)
+                self.link_label.config(text="Nenhum editor conectado (abra o Premiere, o DaVinci ou o FilmCraft)",
+                                       fg=MUTED)
             return
-        name = "Premiere" if state["app"] == "premiere" else "DaVinci"
+        name = EDITOR_NAMES.get(state["app"], "Premiere")
         files = link.timeline_files(state)
         self._link_files = files
         self._draw_link_dot(True)
@@ -1658,6 +1684,14 @@ class App:
         self.btn_apply.set_enabled(False)
         self.btn_apply.set_text("Aplicando…")
         self.status.set(f"Cortando {len(ranges)} trechos na timeline “{state['timeline']}”…")
+        if state["app"] == "filmcraft":
+            def fc_work():
+                result = self.filmcraft.cut_in_place(ranges, mode, job["backup"], xfade_frames, job["xfade"]["audio"],
+                                                     job["xfade"]["video"], state.get("id"))
+                self.root.after(0, lambda: self._applied(result, "FilmCraft", in_place=True))
+
+            threading.Thread(target=fc_work, daemon=True).start()
+            return
         if state["app"] == "resolve":
             # o DaVinci só aceita chamadas da thread dele: vai pela fila
             self._resolve_jobs.put((lambda: self.resolve.cut_in_place(

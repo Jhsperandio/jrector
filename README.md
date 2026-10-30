@@ -1,6 +1,6 @@
 # Jrector
 
-**Jrector** é a versão pessoal e privada do Jcut, criada a partir do **Jcut 3.7.3**. É um programa para Windows que junta várias ferramentas de edição num só lugar e conversa direto com o **Adobe Premiere Pro** (pela extensão *Jrector Link*) e com o **DaVinci Resolve**. Ele fica rodando em segundo plano, com o ícone nos ícones ocultos da barra de tarefas.
+**Jrector** é a versão pessoal e privada do Jcut, criada a partir do **Jcut 3.7.3**. É um programa para Windows que junta várias ferramentas de edição num só lugar e conversa direto com o **Adobe Premiere Pro** (pela extensão *Jrector Link*), com o **DaVinci Resolve** e com o **FilmCraft** (pelo canal de controle dele: abra o FilmCraft com `--control <porta>`). Ele fica rodando em segundo plano, com o ícone nos ícones ocultos da barra de tarefas.
 
 Criado por **Jhsperandio**. Uso pessoal: as versões ficam no repositório privado [jrector-releases](https://github.com/Jhsperandio/jrector-releases), de onde o Jrector se atualiza sozinho.
 
@@ -80,6 +80,7 @@ As versões ficam num repositório separado do código de propósito: o token **
 | --- | --- |
 | `autocut/` | Código (Python + Tkinter). `jrector.py` é a janela com as abas; cada aba tem o seu módulo (`app.py` Autocut, `downloader.py`, `finder.py`, `capmarker.py`, `ramp.py`, `gallery.py`). |
 | `autocut/link.py` | Conversa com o Premiere (extensão *Jrector Link*, porta local) e com o DaVinci (API de scripts). |
+| `autocut/filmcraft.py` | Conversa com o FilmCraft pelo canal de controle (porta e credencial do `control.json` na pasta de dados do FilmCraft). |
 | `autocut/paths.py` | Pasta de dados (configurações, modelos do Whisper, cache) e a mudança dela de lugar. |
 | `autocut/assets/premiere_ext/` | A extensão *Jrector Link* do Premiere (`host.jsx` faz o trabalho na timeline). |
 | `autocut/installer.py` | O instalador (`Setup.pyw`): extrai o pacote, instala a extensão, cria atalhos e registra no Windows. |

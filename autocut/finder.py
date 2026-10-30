@@ -38,6 +38,11 @@ def fs(size):
 DRX_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Jrector", "Grades DaVinci")   # grades .drx do Finder
 LIB_TAGS = {"sequence": "galeria", "mogrt": "MOGRT", "audio": "SFX", "visual": "mídia"}
 DV_TAGS = {"dvfx": "Fusion", "dvtrans": "transição DV", "dvatrans": "transição DV", "drx": "grade DV", "dvsave": "ação"}
+FC_TAGS = {"fcfx": "FilmCraft", "fcafx": "áudio FC", "fcvtrans": "transição FC", "fcatrans": "transição FC",
+           "fcpreset": "preset FC", "fclook": "look FC"}
+# item do Finder -> o que o FilmCraftLink.apply espera
+FC_APPLY = {"fcfx": "video", "fcafx": "audio", "fcvtrans": "vtrans", "fcatrans": "atrans", "fcpreset": "fcpreset",
+            "fclook": "fclook"}
 SECTIONS = [("recent", "RECENTES"), ("video", "EFEITOS DE VÍDEO"), ("audio", "EFEITOS DE ÁUDIO"),
             ("vtrans", "TRANSIÇÕES DE VÍDEO"), ("atrans", "TRANSIÇÕES DE ÁUDIO"), ("preset", "PRESETS"),
             ("dvsave", "AÇÕES · DAVINCI"), ("dvfx", "EFEITOS NO FUSION · DAVINCI"), ("dvtrans", "TRANSIÇÕES · DAVINCI"), ("dvatrans", "TRANSIÇÕES DE ÁUDIO · DAVINCI"),
@@ -185,6 +190,8 @@ class Finder:
         self.effects = self.cache.get("effects") or {}
         self.dv = self.cache.get("dv") or {}      # efeitos e transições do DaVinci
         self._dv_job = False
+        self.fc = self.cache.get("fc") or {}      # efeitos, transições, presets e looks do FilmCraft
+        self._fc_job = False
         self.target = None                        # editor na frente quando o buscador abriu
         self.presets = []
         self.items = []
@@ -376,7 +383,10 @@ class Finder:
         kinds = {"video": "efeito de vídeo", "audio": "efeito de áudio", "vtrans": "transição de vídeo",
                  "atrans": "transição de áudio", "preset": "preset", "dvfx": "efeito no DaVinci",
                  "dvtrans": "transição no DaVinci", "dvatrans": "transição de áudio no DaVinci",
-                 "drx": "grade no DaVinci", "lib": "preset da Galeria"}
+                 "drx": "grade no DaVinci", "lib": "preset da Galeria", "fcfx": "efeito no FilmCraft",
+                 "fcafx": "efeito de áudio no FilmCraft", "fcvtrans": "transição no FilmCraft",
+                 "fcatrans": "transição de áudio no FilmCraft", "fcpreset": "preset do FilmCraft",
+                 "fclook": "look do FilmCraft"}
         for b in sorted(binds, key=lambda x: x["label"]):
             card = RoundFrame(self.bind_list, CARD, radius=10, padx=8, pady=6)
             card.pack(fill="x", pady=2)
@@ -599,14 +609,20 @@ class Finder:
         self._check_presets()
         state = self.link.snapshot()
         dv = self._davinci_state()
-        self._dot(bool(state or dv))
+        fc = self._filmcraft_state()
+        self._dot(bool(state or dv or fc))
+        self._tick_filmcraft()
         if not state:
             if dv:
                 self.link_label.config(text=f"DaVinci · {dv.get('project') or 'projeto'} · "
                                             f"{dv.get('timeline') or 'sem timeline aberta'}", fg=TEXT)
                 self._tick_davinci()
+            elif fc:
+                self.link_label.config(text=f"FilmCraft · {fc.get('project') or 'projeto'} · "
+                                            f"{fc.get('timeline') or 'sem sequência aberta'}", fg=TEXT)
             else:
-                self.link_label.config(text="Abra o Premiere (com a extensão Jrector Link) ou o DaVinci", fg=MUTED)
+                self.link_label.config(text="Abra o Premiere (com a extensão Jrector Link), o DaVinci ou o FilmCraft",
+                                       fg=MUTED)
             return
         self.link_label.config(text=f"Premiere · {state.get('project') or 'projeto'} · "
                                     f"{state.get('timeline') or 'sem sequência aberta'}", fg=TEXT)
@@ -620,6 +636,33 @@ class Finder:
         cut = getattr(self.host, "cut", None)
         st = getattr(cut, "_resolve_state", None) if cut else None
         return st if st and not st.get("error") else None
+
+    def _filmcraft_state(self):
+        cut = getattr(self.host, "cut", None)
+        return getattr(cut, "_filmcraft_state", None) if cut else None
+
+    def _tick_filmcraft(self):
+        """lista do FilmCraft: busca uma vez (e a cada 10 min) quando ele está aberto"""
+        if self._fc_job or not self._filmcraft_state():
+            return
+        if self.fc and time.time() - self.cache.get("fc_time", 0) < 600:
+            return
+        self._fc_job = True
+        fc = self.host.cut.filmcraft
+
+        def work():
+            result = fc.list_effects()
+
+            def apply():
+                self._fc_job = False
+                if result.get("ok"):
+                    self.fc = {k: result.get(k) or [] for k in ("video", "audio", "vtrans", "atrans", "presets", "looks")}
+                    self.cache["fc"], self.cache["fc_time"] = self.fc, time.time()
+                    save_cache(self.cache)
+                    self._rebuild_items()
+            self.root.after(0, apply)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _tick_davinci(self):
         """lista de efeitos do DaVinci: busca uma vez (e a cada 10 min) pela fila do DaVinci do Autocut"""
@@ -680,6 +723,11 @@ class Finder:
             for name in self.dv.get(kind, []):
                 k = {"vtrans": "dvtrans", "atrans": "dvatrans"}[kind]
                 items.append({"kind": k, "name": name, "sub": "", "key": f"{k}:{name}", "id": name})
+        for src, kind, sub in (("video", "fcfx", ""), ("audio", "fcafx", ""), ("vtrans", "fcvtrans", ""),
+                               ("atrans", "fcatrans", ""), ("presets", "fcpreset", "preset de efeitos do FilmCraft"),
+                               ("looks", "fclook", "look do Lumetri no FilmCraft")):
+            for name in self.fc.get(src, []):
+                items.append({"kind": kind, "name": name, "sub": sub, "key": f"{kind}:{name}", "id": name})
         try:
             os.makedirs(DRX_DIR, exist_ok=True)
             for d, _, files in os.walk(DRX_DIR):
@@ -787,8 +835,7 @@ class Finder:
         q = self.query.get().strip()
         groups = {k: [] for k, _ in SECTIONS}
         usage = self.cache["usage"]
-        pool = [i for i in self.items if self.target is None or i["kind"] == "lib"
-                or (i["kind"] in keybinds.DV_KINDS) == (self.target == "resolve")]
+        pool = [i for i in self.items if self.target is None or keybinds.host_of(i["kind"]) in (None, self.target)]
         if not q:
             by_key = {i["key"]: i for i in pool}
             groups["recent"] = [(0, by_key[k]) for k in self.cache["recent"] if k in by_key][:8]
@@ -860,7 +907,7 @@ class Finder:
             else:
                 c.create_text(18, y + h / 2, text=item["name"], anchor="w", fill=color, font=(FONT, fs(13)))
             tag = {"video": "vídeo", "audio": "áudio", "vtrans": "transição", "atrans": "transição",
-                   "preset": "preset", "lib": "galeria", **DV_TAGS}[item["kind"]]
+                   "preset": "preset", "lib": "galeria", **DV_TAGS, **FC_TAGS}[item["kind"]]
             c.create_text(LIST_W - 16, y + h / 2, text=tag, anchor="e", fill=G("#5a5a5a"), font=(FONT, fs(8)))
 
     def _move(self, step):
@@ -921,6 +968,18 @@ class Finder:
             return
         if item["kind"] in keybinds.DV_KINDS:
             self._apply_davinci(item, prefix)
+            return
+        if item["kind"] in keybinds.FC_KINDS:
+            if not self._filmcraft_state():
+                self.toast("Abra o FilmCraft com o canal de controle (--control) para aplicar.", CUT_FG)
+                return
+            fc = self.host.cut.filmcraft
+
+            def fc_work():
+                result = fc.apply(FC_APPLY[item["kind"]], item.get("id") or item["name"])
+                self.root.after(0, lambda: self._applied(item, result, prefix))
+
+            threading.Thread(target=fc_work, daemon=True).start()
             return
         if not self.link.connected():
             self.toast("Abra o Premiere para aplicar (a extensão Jrector Link precisa estar ativa).", CUT_FG)
