@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.10.0] - 2026-11-01
+
 ### Adicionado
 - **FilmCraft.** O Jrector conversa com o FilmCraft como conversa com o Premiere e o DaVinci, pelo canal de controle dele: abra o FilmCraft com `--control <porta>` e o Jrector conecta sozinho (porta e credencial vêm do `control.json` que o FilmCraft grava na pasta de dados dele). Com mais de um editor aberto, o ⇄ passa pelos três.
   - **Autocut:** corta a sequência ativa (remover com ripple, deixar o espaço, desativar ou silenciar), com cópia de segurança da sequência e crossfades.
@@ -13,6 +15,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
   - **SpeedRamp:** a curva vira um keyframe por frame entre cada par de keyframes; Desfazer volta aos originais.
   - **Galeria:** insere SFX, vídeos e imagens no cursor.
   - **Color:** a cor do DaVinci entra direto no LUT de entrada do Lumetri do clipe selecionado no FilmCraft, sem janela de Procurar….
+
+### Corrigido
+- **A janela não trava mais com o projeto no Google Drive.** O Jrector conferia, pela própria janela e a cada 1,5 s, se cada clipe da timeline ainda existia no disco, e a Galeria procurava a pasta “Jrector Galeria” do mesmo jeito. Em pasta de rede ou do Google Drive cada consulta pode levar segundos, e a janela inteira ficava parada uns 3 s a cada clique. Agora essas consultas rodam em segundo plano.
 
 ## [3.9.2] - 2026-10-29
 
