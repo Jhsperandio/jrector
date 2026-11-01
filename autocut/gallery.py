@@ -176,6 +176,7 @@ class Gallery:
         self._key = None              # projeto aberto (o .prproj, ou "davinci:<nome>")
         self.dv_project = None        # projeto aberto no DaVinci (quando não tem Premiere)
         self._dv_found, self._dv_t, self._dv_busy = {}, 0.0, False
+        self._finding = False         # procurando a pasta do projeto em segundo plano
         self._dv_tree, self._dv_media = {}, {}   # por projeto do DaVinci: pastas do Media Pool e pasta do projeto
         self._user_stopped = False
         self._rendering = set()
@@ -410,16 +411,38 @@ class Gallery:
         key = prproj or (f"davinci:{dv}" if dv else None)
         if dv:
             found = self._dv_found.get(dv)
-        elif key == self._key and (not prproj or self.project_dir is None or os.path.isdir(self.project_dir)) \
+            self._set_project(key, prproj, dv, found, signature(found) if found != self.project_dir else None)
+            return
+        if key == self._key and (not prproj or self.project_dir is None) \
                 and not (self.project_dir is None and prproj and int(time.monotonic()) % 10 == 0):
             return   # nada mudou (sem pasta: procura de novo a cada ~10 s, ela pode ter sido criada agora)
-        else:
-            found = find_project_gallery(prproj)
+        if self._finding:
+            return
+        # o projeto costuma estar no Google Drive: conferir a pasta e procurar outra leva segundos e não pode travar a
+        # tela, então vai em segundo plano e volta por _set_project
+        self._finding = True
+        old = self.project_dir if key == self._key else None
+
+        def work():
+            found, sig = None, None
+            try:
+                found = old if old and os.path.isdir(old) else find_project_gallery(prproj)
+                sig = signature(found) if found != self.project_dir else None
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                self.root.after(0, lambda: self._set_project(key, prproj, None, found, sig))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _set_project(self, key, prproj, dv, found, sig):
+        if dv is None:
+            self._finding = False
         changed = key != self._key or found != self.project_dir
         self._key, self.prproj, self.dv_project = key, prproj, dv
         if changed:
             self.project_dir = found
-            self._sig = signature(found)
+            self._sig = sig if sig is not None else signature(found)
             self.reload()   # fechou o projeto: a lista esvazia; abriu outro: mostra a pasta dele
         self._project_label()
 
