@@ -20,6 +20,7 @@ import time
 import tkinter as tk
 
 from . import filedialog, lumetri_ui
+from .link import is_file
 from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVar, ResizeGrip, RoundFrame, ThinScrollbar,
                   info_icon, make_button, tr)
 
@@ -175,7 +176,7 @@ class Color:
         self.root.after(1500, self._watch_premiere)
         clip = self._selected()
         lut = self.luts.get(clip["id"]) if clip else None
-        if lut and os.path.exists(lut):
+        if lut and is_file(lut):   # o LUT fica ao lado do projeto, muitas vezes no Google Drive: não trava a tela
             self._render_premiere(lut)
 
     def _render_premiere(self, lut, force=False):

@@ -1413,6 +1413,41 @@ class ResolveLink:
             return {"ok": False, "error": str(e)}
 
 
+_files_seen = {}          # caminho -> (é arquivo?, quando foi conferido)
+_files_todo = []          # caminhos a conferir em segundo plano
+_files_cv = threading.Condition()
+_files_worker = None
+FILES_TTL = 15.0
+
+
+def _check_files():
+    while True:
+        with _files_cv:
+            while not _files_todo:
+                _files_cv.wait()
+            path = _files_todo[0]
+        ok = os.path.isfile(path)
+        with _files_cv:
+            _files_seen[path] = (ok, time.monotonic())
+            _files_todo.remove(path)
+
+
+def is_file(path):
+    """os.path.isfile sem travar quem chama: em pasta de rede/Google Drive cada consulta pode levar segundos, e a
+    timeline é lida a cada 1,5 s pela thread da janela. Responde do cache (caminho novo conta como arquivo) e
+    confere de novo em segundo plano a cada FILES_TTL."""
+    global _files_worker
+    with _files_cv:
+        if _files_worker is None:
+            _files_worker = threading.Thread(target=_check_files, daemon=True)
+            _files_worker.start()
+        ok, at = _files_seen.get(path, (True, None))
+        if (at is None or time.monotonic() - at > FILES_TTL) and path not in _files_todo:
+            _files_todo.append(path)
+            _files_cv.notify()
+        return ok
+
+
 def timeline_files(state):
     """Arquivos na ordem da timeline, com o trecho usado de cada clipe.
 
@@ -1422,4 +1457,4 @@ def timeline_files(state):
     main = [c for c in clips if c["kind"] == "video" and c["track"] == 0] or \
            [c for c in clips if c["kind"] == "audio" and c["track"] == 0]
     main.sort(key=lambda c: c["start"])
-    return [c for c in main if c.get("path") and os.path.isfile(c["path"])]
+    return [c for c in main if c.get("path") and is_file(c["path"])]
