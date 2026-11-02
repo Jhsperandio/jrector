@@ -1053,10 +1053,12 @@ class ResolveLink:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
-    # LUT de 33 pontos por canal. As cores vão em blocos de 12 px só na área central do quadro (80%), divididas em
-    # várias imagens: assim grão, halation, desfoque e pequenos tremidos (ex.: Film Look Creator) não misturam um
-    # bloco com o vizinho, e a vinheta pesa menos. Lê-se a média do miolo de cada bloco (6x6 px).
-    LUT_POINTS, LUT_BLOCK, LUT_AREA = 33, 12, 0.8
+    # LUT de 33 pontos por canal. As cores vão em blocos de 20 px (num quadro de 1080 de altura; proporcional nos
+    # outros) só na área central do quadro (80%), divididas em várias imagens. Cada fatia de azul é um quadro de
+    # 33x33 blocos, vermelho na horizontal e verde na vertical: cada cor fica ao lado de cores parecidas, como numa
+    # imagem de verdade. Um qualificador (HSL, com Blur e Shrink, ex.: seleção da pele) então seleciona uma área inteira
+    # em vez de blocos soltos, que o Shrink apagava. Lê-se a média do miolo de cada bloco.
+    LUT_POINTS, LUT_BLOCK, LUT_AREA = 33, 20, 0.8
 
     def dv_export_lut(self, clip_id, folder):
         """Cor de um clipe como LUT .cube de 33 pontos, fiel ao que o DaVinci mostra.
@@ -1149,10 +1151,16 @@ class ResolveLink:
         import time
         import numpy as np
         from PIL import Image
-        n, b = self.LUT_POINTS, self.LUT_BLOCK
+        n = self.LUT_POINTS
         w = int(project.GetSetting("timelineResolutionWidth") or 1920)
         h = int(project.GetSetting("timelineResolutionHeight") or 1080)
-        layout = self._grid_layout(w, h, b)
+        b = max(8, round(self.LUT_BLOCK * min(w, h) / 1080))   # o Blur/Shrink do qualificador segue a resolução
+        layout = self._grid_layout(w, h, b, n)
+        while layout is None and b > 8:   # quadro estreito demais para um quadro de 33 blocos: blocos menores
+            b -= 1
+            layout = self._grid_layout(w, h, b, n)
+        if layout is None:
+            return False
         cols, usable = layout["cols"], layout["usable"]
         per = len(usable)
         total = n ** 3
@@ -1178,7 +1186,7 @@ class ResolveLink:
             img[y0:y0 + layout["rows"] * b, x0:x0 + cols * b] = blocks.reshape(layout["rows"] * b, cols * b, 3)
             # letra, não número: arquivos numerados em sequência o DaVinci importa como uma sequência de imagens só
             images.append(os.path.join(work, f"jrector cores {chr(97 + k)}.png"))
-            Image.fromarray(img).save(images[-1])
+            Image.fromarray(img).save(images[-1], compress_level=1)
         drx = self._grab_grade(project, tl, item, fps, work, still)
         if not drx:
             return False
@@ -1187,31 +1195,41 @@ class ResolveLink:
         frames = []
         try:
             pool.SetCurrentFolder(folder)
-            clips = []
-            for image in images:
-                got = pool.ImportMedia([image]) or []
-                if not got:
-                    return False
-                clips.append(got[0])
+            got = pool.ImportMedia(images) or []
+            by_name = {c.GetName(): c for c in got}
+            clips = [by_name.get(os.path.basename(image)) for image in images]
+            if None in clips:
+                return False
             tmp = pool.CreateTimelineFromClips("(Jrector cores)", clips)
             project.SetCurrentTimeline(tmp)
             items = sorted(tmp.GetItemListInTrack("video", 1) or [], key=lambda i: i.GetStart())
             if len(items) != chunks:
                 return False
-            for k, target in enumerate(items):
-                if not target.GetNodeGraph().ApplyGradeFromDRX(drx, 0):
+            # a grade vai em todas antes de exportar a primeira: quando o cursor chega numa imagem, ela já tem a cor
+            # numa e copiada para as outras de uma vez (bem mais rápido que aplicar o .drx em cada uma)
+            if not items[0].GetNodeGraph().ApplyGradeFromDRX(drx, 0):
+                return False
+            if len(items) > 1 and not items[0].CopyGrades(items[1:]):
+                if not all(target.GetNodeGraph().ApplyGradeFromDRX(drx, 0) for target in items[1:]):
                     return False
+            found = self._grab_all(project, tmp, work, layout, b, chunks)
+            for k, target in enumerate(items):
+                if k in found:
+                    continue
+                # o que o still da galeria não trouxe: cursor na imagem (o DaVinci leva ~0,5 s para movê-lo) e quadro
                 frame = os.path.join(work, f"cores_gradeadas_{k + 1}.png")
-                for _ in range(3):   # o visualizador pode demorar a mostrar o quadro novo: confere e tenta de novo
-                    tmp.SetCurrentTimecode(self._tc(target.GetStart() + target.GetDuration() // 2, fps))
-                    time.sleep(0.6)
+                tmp.SetCurrentTimecode(self._tc(target.GetStart() + target.GetDuration() // 2, fps))
+                for wait in (0.0, 0.2, 0.4, 0.8):   # o visualizador pode ainda estar na imagem anterior: o nº da
+                    time.sleep(wait)                 # imagem no quadro confere, e só aí espera e tenta de novo
                     if project.ExportCurrentFrameAsStill(frame) and os.path.exists(frame):
-                        affine = self._register(frame, layout, b, chunks)
+                        g = self._load_frame(frame)
+                        affine = self._register(g, layout, b, chunks)
                         if affine is not None and affine[1] == k:
                             break
                 else:
                     return False
-                frames.append((frame, affine[0]))
+                found[k] = (g, affine[0])
+            frames = [found[k] for k in range(chunks)]
         finally:
             project.SetCurrentTimeline(tl)
             if tmp:
@@ -1219,34 +1237,65 @@ class ResolveLink:
             pool.DeleteFolders([folder])
             pool.SetCurrentFolder(current)
         out = []
-        for k, (frame, m) in enumerate(frames):
-            g = np.asarray(Image.open(frame).convert("RGB"), np.float64)
+        for k, (g, m) in enumerate(frames):
             count = min(per, total - k * per)
             ys, xs = np.divmod(usable[:count], cols)
             px = layout["x0"] + xs * b + b / 2.0   # centro de cada bloco na imagem de cores
             py = layout["y0"] + ys * b + b / 2.0
-            out.append(self._sample(g, m, px, py, 3) / 255.0)   # média do miolo (6x6) onde o bloco foi parar
+            out.append(self._sample(g, m, px, py, max(3, b // 4)) / 255.0)   # média do miolo onde o bloco foi parar
         rgb = np.concatenate(out)
         with open(path, "w", encoding="ascii") as fh:
             fh.write(f'TITLE "Jrector - {os.path.splitext(item.GetName())[0]}"\nLUT_3D_SIZE {n}\n')
             fh.writelines(f"{v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n" for v in rgb)
         return True
 
+    def _grab_all(self, project, tmp, work, layout, b, chunks):
+        """Os quadros gradeados de todas as imagens de uma vez: um still de cada clipe na galeria (sem mover o
+        cursor, que custa ~0,5 s por imagem), exportados juntos e apagados em seguida. O nº de cada imagem vem do
+        próprio quadro. Devolve {nº da imagem: (quadro, afim)}; o que faltar o chamador busca pelo cursor."""
+        found = {}
+        try:
+            album = project.GetGallery().GetCurrentStillAlbum()
+            stills = tmp.GrabAllStills(2) or []   # 2: quadro do meio de cada clipe
+        except Exception:  # noqa: BLE001
+            return found
+        if not stills:
+            return found
+        out = os.path.join(work, "stills")
+        os.makedirs(out, exist_ok=True)
+        try:
+            album.ExportStills(stills, out, "cores", "png")
+        finally:
+            album.DeleteStills(stills)
+        for name in sorted(os.listdir(out)):
+            if not name.lower().endswith(".png"):
+                continue
+            g = self._load_frame(os.path.join(out, name))
+            affine = self._register(g, layout, b, chunks)
+            if affine is not None and affine[1] not in found:
+                found[affine[1]] = (g, affine[0])
+        return found
+
     @staticmethod
-    def _grid_layout(w, h, b):
-        """onde ficam os blocos de cor, as 4 marcas de registro (4x4 blocos, perto dos cantos da grade) e os blocos de
-        identificação das imagens (na 2ª linha), em blocos; tudo dentro da área central, que o zoom não tira da tela"""
+    def _grid_layout(w, h, b, n):
+        """onde ficam as 4 marcas de registro (4x4 blocos, perto dos cantos da grade), os blocos de identificação das
+        imagens (2ª e 4ª linhas) e os quadros de nxn blocos de cor, em blocos; tudo dentro da área central, que o zoom
+        não tira da tela. usable: as casas dos blocos de cor na ordem dos pontos do LUT (vermelho, verde, azul), quadro
+        a quadro. None se não cabe nenhum quadro."""
         import numpy as np
         cols, rows = int(w * 0.8) // b, int(h * 0.8) // b
+        across, down = (cols + 1) // (n + 1), (rows - 10) // n   # 5 linhas em cima e embaixo para marcas e números
+        if cols < 42 or across < 1 or down < 1:
+            return None
         marks = [(1, 1), (1, cols - 5), (rows - 5, 1), (rows - 5, cols - 5)]
-        slots = [(1, cols // 2 - 16 + 2 * i) for i in range(16)]
-        reserved = np.zeros((rows, cols), bool)
-        for r0, c0 in marks:
-            reserved[r0:r0 + 4, c0:c0 + 4] = True
-        for r0, c0 in slots:
-            reserved[r0, c0] = True
+        slots = [(r, cols // 2 - 16 + 2 * i) for r in (1, 3) for i in range(16)]
+        c_start = (cols - (across * (n + 1) - 1)) // 2
+        r_start = 5 + (rows - 10 - down * n) // 2
+        gi, ri = np.divmod(np.arange(n * n), n)
+        usable = np.concatenate([(r_start + ty * n + gi) * cols + c_start + tx * (n + 1) + ri
+                                 for ty in range(down) for tx in range(across)])
         return {"cols": cols, "rows": rows, "x0": (w - cols * b) // 2, "y0": (h - rows * b) // 2, "marks": marks,
-                "slots": slots, "usable": np.flatnonzero(~reserved.ravel())}
+                "slots": slots, "usable": usable}
 
     @staticmethod
     def _sample(g, m, px, py, r):
@@ -1263,14 +1312,18 @@ class ResolveLink:
                 acc += g[yy, xx]
         return acc / (4 * r * r)
 
+    @staticmethod
+    def _load_frame(path):
+        import numpy as np
+        from PIL import Image
+        return np.asarray(Image.open(path).convert("RGB"), np.float64)
+
     @classmethod
-    def _register(cls, frame, layout, b, chunks):
+    def _register(cls, g, layout, b, chunks):
         """Acha as 4 marcas de registro no quadro exportado e devolve (afim imagem->quadro, nº da imagem lida), ou
         None. A grade pode mover a imagem (estabilização, sizing, zoom): a afim leva cada bloco ao lugar onde foi
         parar. O nº da imagem confere que o quadro exportado é o certo, e não outro que ainda estava na tela."""
         import numpy as np
-        from PIL import Image
-        g = np.asarray(Image.open(frame).convert("RGB"), np.float64)
         lum = g @ np.array([0.2126, 0.7152, 0.0722])
         hh, ww = lum.shape
         ii = np.zeros((hh + 1, ww + 1))
