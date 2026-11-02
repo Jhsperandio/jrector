@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Corrigido
+- **Color: grades com qualificador.** Um nó com qualificador HSL (ex.: seleção da pele), com Qualifier Blur ou Shrink, quase não entrava no LUT: a cartela de cores era feita de quadradinhos soltos de 12 px, e o Shrink apagava a seleção neles. Agora cada cor fica ao lado de cores parecidas, em blocos de 20 px, e a seleção pega áreas inteiras como numa imagem de verdade. Num clipe com a pele qualificada o erro no rosto caiu de 17 para 12,5 (0–255); nos clipes sem qualificador o LUT sai igual. Criar o LUT leva mais tempo (cerca de 20 s em vez de 8 s).
+
 ## [3.10.0] - 2026-11-01
 
 ### Adicionado

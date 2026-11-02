@@ -1053,10 +1053,12 @@ class ResolveLink:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
-    # LUT de 33 pontos por canal. As cores vão em blocos de 12 px só na área central do quadro (80%), divididas em
-    # várias imagens: assim grão, halation, desfoque e pequenos tremidos (ex.: Film Look Creator) não misturam um
-    # bloco com o vizinho, e a vinheta pesa menos. Lê-se a média do miolo de cada bloco (6x6 px).
-    LUT_POINTS, LUT_BLOCK, LUT_AREA = 33, 12, 0.8
+    # LUT de 33 pontos por canal. As cores vão em blocos de 20 px (num quadro de 1080 de altura; proporcional nos
+    # outros) só na área central do quadro (80%), divididas em várias imagens. Cada fatia de azul é um quadro de
+    # 33x33 blocos, vermelho na horizontal e verde na vertical: cada cor fica ao lado de cores parecidas, como numa
+    # imagem de verdade. Um qualificador (HSL, com Blur e Shrink, ex.: seleção da pele) então seleciona uma área inteira
+    # em vez de blocos soltos, que o Shrink apagava. Lê-se a média do miolo de cada bloco.
+    LUT_POINTS, LUT_BLOCK, LUT_AREA = 33, 20, 0.8
 
     def dv_export_lut(self, clip_id, folder):
         """Cor de um clipe como LUT .cube de 33 pontos, fiel ao que o DaVinci mostra.
@@ -1149,10 +1151,16 @@ class ResolveLink:
         import time
         import numpy as np
         from PIL import Image
-        n, b = self.LUT_POINTS, self.LUT_BLOCK
+        n = self.LUT_POINTS
         w = int(project.GetSetting("timelineResolutionWidth") or 1920)
         h = int(project.GetSetting("timelineResolutionHeight") or 1080)
-        layout = self._grid_layout(w, h, b)
+        b = max(8, round(self.LUT_BLOCK * min(w, h) / 1080))   # o Blur/Shrink do qualificador segue a resolução
+        layout = self._grid_layout(w, h, b, n)
+        while layout is None and b > 8:   # quadro estreito demais para um quadro de 33 blocos: blocos menores
+            b -= 1
+            layout = self._grid_layout(w, h, b, n)
+        if layout is None:
+            return False
         cols, usable = layout["cols"], layout["usable"]
         per = len(usable)
         total = n ** 3
@@ -1225,7 +1233,7 @@ class ResolveLink:
             ys, xs = np.divmod(usable[:count], cols)
             px = layout["x0"] + xs * b + b / 2.0   # centro de cada bloco na imagem de cores
             py = layout["y0"] + ys * b + b / 2.0
-            out.append(self._sample(g, m, px, py, 3) / 255.0)   # média do miolo (6x6) onde o bloco foi parar
+            out.append(self._sample(g, m, px, py, max(3, b // 4)) / 255.0)   # média do miolo onde o bloco foi parar
         rgb = np.concatenate(out)
         with open(path, "w", encoding="ascii") as fh:
             fh.write(f'TITLE "Jrector - {os.path.splitext(item.GetName())[0]}"\nLUT_3D_SIZE {n}\n')
@@ -1233,20 +1241,25 @@ class ResolveLink:
         return True
 
     @staticmethod
-    def _grid_layout(w, h, b):
-        """onde ficam os blocos de cor, as 4 marcas de registro (4x4 blocos, perto dos cantos da grade) e os blocos de
-        identificação das imagens (na 2ª linha), em blocos; tudo dentro da área central, que o zoom não tira da tela"""
+    def _grid_layout(w, h, b, n):
+        """onde ficam as 4 marcas de registro (4x4 blocos, perto dos cantos da grade), os blocos de identificação das
+        imagens (2ª e 4ª linhas) e os quadros de nxn blocos de cor, em blocos; tudo dentro da área central, que o zoom
+        não tira da tela. usable: as casas dos blocos de cor na ordem dos pontos do LUT (vermelho, verde, azul), quadro
+        a quadro. None se não cabe nenhum quadro."""
         import numpy as np
         cols, rows = int(w * 0.8) // b, int(h * 0.8) // b
+        across, down = (cols + 1) // (n + 1), (rows - 10) // n   # 5 linhas em cima e embaixo para marcas e números
+        if cols < 42 or across < 1 or down < 1:
+            return None
         marks = [(1, 1), (1, cols - 5), (rows - 5, 1), (rows - 5, cols - 5)]
-        slots = [(1, cols // 2 - 16 + 2 * i) for i in range(16)]
-        reserved = np.zeros((rows, cols), bool)
-        for r0, c0 in marks:
-            reserved[r0:r0 + 4, c0:c0 + 4] = True
-        for r0, c0 in slots:
-            reserved[r0, c0] = True
+        slots = [(r, cols // 2 - 16 + 2 * i) for r in (1, 3) for i in range(16)]
+        c_start = (cols - (across * (n + 1) - 1)) // 2
+        r_start = 5 + (rows - 10 - down * n) // 2
+        gi, ri = np.divmod(np.arange(n * n), n)
+        usable = np.concatenate([(r_start + ty * n + gi) * cols + c_start + tx * (n + 1) + ri
+                                 for ty in range(down) for tx in range(across)])
         return {"cols": cols, "rows": rows, "x0": (w - cols * b) // 2, "y0": (h - rows * b) // 2, "marks": marks,
-                "slots": slots, "usable": np.flatnonzero(~reserved.ravel())}
+                "slots": slots, "usable": usable}
 
     @staticmethod
     def _sample(g, m, px, py, r):
