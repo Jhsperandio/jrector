@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.11.0] - 2026-11-02
+
 ### Mudado
 - **Color: a prévia cresce com a janela.** Os dois quadros (DaVinci e Premiere) ocupam o espaço da caixa da prévia: maximize a janela ou diminua a lista de clipes para ver maior. Antes ficavam sempre com 150 px de altura.
 
