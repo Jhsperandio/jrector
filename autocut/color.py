@@ -27,7 +27,8 @@ from .app import (ACCENT, BG, BORDER, FIELD, FONT, MUTED, PANEL, TEXT, TStringVa
 LUT_FOLDER = "LUTs DaVinci"   # como o Downloader: ao lado do .prproj aberto; sem projeto salvo, em Documentos\Jrector
 LUT_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Jrector", LUT_FOLDER)
 PREVIEW_DIR = os.path.join(tempfile.gettempdir(), "jrector_color")
-PREVIEW_H = 150   # altura de cada quadro da prévia (DaVinci em cima, Premiere embaixo)
+PREVIEW_H = 150   # altura mínima de cada quadro da prévia (DaVinci em cima, Premiere embaixo); cresce com a caixa
+PREVIEW_MAX = (1280, 720)   # a prévia sai do ffmpeg nesse tamanho e a tela só reduz
 
 
 class Color:
@@ -39,7 +40,8 @@ class Color:
         self.luts = {}           # id do clipe -> LUT já exportado (a prévia não exporta de novo)
         self.stills = {}         # id do clipe -> quadro real renderizado pelo DaVinci (prévia de cima)
         self.fidelity = {}       # id do clipe -> diferença média (0-255) entre o DaVinci e o LUT no mesmo quadro
-        self._rows = {}          # "dv"/"pr" -> PhotoImage ou texto (o Tk perde a imagem sem uma referência)
+        self._rows = {}          # "dv"/"pr" -> imagem (PIL) ou texto
+        self._photos = {}        # "dv"/"pr" -> (tamanho, PhotoImage, imagem) na tela (o Tk perde a imagem sem referência)
         self._names = {}         # "dv"/"pr" -> nome do clipe mostrado
         self._tokens = {}        # "dv"/"pr" -> pedido mais novo (descarta prévia velha que chegue depois)
         self._pr_key = None      # (arquivo, quadro) do clipe do Premiere da última prévia
@@ -261,8 +263,8 @@ class Color:
         self._set_row(row, "Gerando a prévia…")
         # o filtro do ffmpeg não lida bem com ":" e espaços no caminho: o LUT vai com nome simples na pasta de trabalho
         # (com a aba escondida o canvas ainda não tem largura: vale a da janela, menos as margens)
-        width = self.canvas.winfo_width() if self.canvas.winfo_ismapped() else self.root.winfo_width() - 64
-        scale = f"scale={max(160, width - 24)}:{PREVIEW_H}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+        scale = (f"scale={PREVIEW_MAX[0]}:{PREVIEW_MAX[1]}:force_original_aspect_ratio=decrease:"
+                 "force_divisible_by=2")
 
         def run(cmd):
             return subprocess.run(cmd, cwd=PREVIEW_DIR, capture_output=True,
@@ -289,8 +291,10 @@ class Color:
                     self._set_row(row, "O ffmpeg não conseguiu tirar o quadro do arquivo do clipe.")
                     return
                 try:
-                    self._set_row(row, tk.PhotoImage(file=out))
-                except tk.TclError:
+                    from PIL import Image
+                    with Image.open(out) as im:
+                        self._set_row(row, im.convert("RGB"))
+                except (OSError, ImportError):
                     self._set_row(row, "Não consegui abrir a prévia.")
             self.root.after(0, show)
         threading.Thread(target=work, daemon=True).start()
@@ -371,10 +375,27 @@ class Color:
         self._rows[row] = content
         self._draw_preview()
 
+    def _row_height(self):
+        """altura de cada quadro: metade do que a caixa da prévia tem (ela cresce com a janela), no mínimo PREVIEW_H"""
+        return max(PREVIEW_H, (self.canvas.winfo_height() - 6 - 2 * 30) // 2)
+
+    def _fit(self, row, img, w, h):
+        """a imagem da linha reduzida para caber em w x h (guardada: só refaz quando o tamanho muda)"""
+        from PIL import ImageTk
+        k = min(w / img.width, h / img.height, 1.0)
+        size = (max(1, int(img.width * k)), max(1, int(img.height * k)))
+        cached = self._photos.get(row)
+        if cached and cached[0] == size and cached[2] is img:
+            return cached[1]
+        photo = ImageTk.PhotoImage(img.resize(size) if size != img.size else img)
+        self._photos[row] = (size, photo, img)
+        return photo
+
     def _draw_preview(self):
         c = self.canvas
         c.delete("all")
         w = max(40, c.winfo_width())
+        rh = self._row_height()
         y = 6
         for row, label in (("dv", "DaVinci · {0}"), ("pr", "Premiere · {0} (como vai ficar)")):
             name = self._names.get(row) or ""
@@ -384,11 +405,11 @@ class Color:
             c.create_text(12, y, text=text, anchor="nw", fill=MUTED, font=(FONT, 8, "bold"), width=w - 24)
             y += 18
             content = self._rows.get(row)
-            if isinstance(content, tk.PhotoImage):
-                c.create_image(w // 2, y, image=content, anchor="n")
+            if content is not None and not isinstance(content, str):
+                c.create_image(w // 2, y, image=self._fit(row, content, w - 24, rh), anchor="n")
             elif content:
-                c.create_text(w // 2, y + PREVIEW_H // 2, text=tr(content), fill=MUTED, font=(FONT, 9), width=w - 40)
-            y += PREVIEW_H + 12
+                c.create_text(w // 2, y + rh // 2, text=tr(content), fill=MUTED, font=(FONT, 9), width=w - 40)
+            y += rh + 12
 
     # ---------- DaVinci ----------
     def _resolve(self):
