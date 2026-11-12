@@ -12,8 +12,8 @@ from tkinter import font as tkfont
 
 from . import player, repeats, ui_min
 from .engine import STEP
-from .app import (ACCENT, BG, DND_FILES, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, G, _mix,
-                  fmt_time, round_rect, tr)
+from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, VIDEO_CLIP, G, _mix,
+                  draw_crossfade, fmt_time, round_rect, tr)
 from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, glyph_label, icon_slider, px, switch_row
 
 LEVELS = ("Calmo", "Medido", "Ritmado", "Enérgico", "Agitado")   # do mais leve ao mais forte
@@ -107,7 +107,20 @@ class MinCut:
             t = ui_min.PillTag(self.xf_tags, text, glyph, lambda k=kind: self._xfade_kind(k), height=26)
             t.pack(side="right", padx=(px(parent, 6), 0))
             self.xf_tag[kind] = t
+        # duração do crossfade (slider) e o exemplo de como fica a emenda: só com o crossfade ligado
+        self.xf_more = tk.Frame(body, bg=BG)
+        self.xf_demo = tk.Canvas(self.xf_more, height=px(parent, 66), width=1, bg=BG, highlightthickness=0)
+        self.xf_demo.pack(fill="x", pady=(px(parent, 10), 0))
+        self.xf_demo.bind("<Configure>", lambda e: self._paint_xf_demo())
+        row = tk.Frame(self.xf_more, bg=BG)
+        row.pack(fill="x", pady=(px(parent, 8), 0))
+        glyph_label(row, "timer", BG, tip="Duração do crossfade").pack(side="left")
+        self.xf_ms_label = tk.Label(row, text="", bg=BG, fg=TEXT, font=(FONT, 9), width=7, anchor="e")
+        self.xf_ms_label.pack(side="right")
+        ui_min.MinSlider(row, self.app.xfade_ms, 20, 1000, 10, BG).pack(side="left", fill="x", expand=True, padx=8)
+        self.xf_anchor = xf
         self.app.xfade.trace_add("write", lambda *_: self._paint_xfade())
+        self.app.xfade_ms.trace_add("write", lambda *_: self._paint_xf_demo())
         self._paint_xfade()
 
         # 5. números
@@ -149,10 +162,46 @@ class MinCut:
         if on != bool(self.xf_tags.winfo_manager()):   # as opções só aparecem com o crossfade ligado
             if on:
                 self.xf_tags.pack(side="right")
+                self.xf_more.pack(fill="x", after=self.xf_anchor)
             else:
                 self.xf_tags.pack_forget()
+                self.xf_more.pack_forget()
         for k, t in self.xf_tag.items():
             t.set_on(k == kind)
+        self._paint_xf_demo()
+
+    def _xf_ms(self):
+        try:
+            return max(0.0, float(str(self.app.xfade_ms.get()).replace(",", ".")))
+        except ValueError:
+            return 0.0
+
+    def _paint_xf_demo(self):
+        """Exemplo da emenda: dois clipes (V1 e A1) em 2 s de timeline e o crossfade do tamanho escolhido."""
+        c, u = self.xf_demo, self.u
+        w, h = c.winfo_width(), c.winfo_height()
+        ms, kind = self._xf_ms(), self.app.xfade.get()
+        self.xf_ms_label.config(text=f"{ms:.0f} ms")
+        if w < 40:
+            return
+        c.delete("all")
+        round_rect(c, 1, 1, w - 1, h - 1, 12 * u, fill=BLOCK, outline=BLOCK)
+        x0, x1 = 12 * u, w - 12 * u
+        cut = (x0 + x1) / 2
+        hw = min((x1 - x0) * 0.45, ms / 2000 * (x1 - x0) / 2)   # metade do crossfade, em 2 s de largura
+        gap, top = 4 * u, 8 * u
+        row_h = (h - 2 * top - gap) / 2
+        for r, (name, color, which) in enumerate((("V1", VIDEO_CLIP, "video"), ("A1", AUDIO_CLIP, "audio"))):
+            y1 = top + r * (row_h + gap)
+            y2 = y1 + row_h
+            fade = kind == "both" or which == "audio"
+            edge = _mix(color, "#ffffff", 0.15)
+            round_rect(c, x0, y1, cut - 1, y2, 6 * u, fill=color, outline=edge)
+            round_rect(c, cut + 1, y1, x1, y2, 6 * u, fill=color, outline=edge)
+            c.create_text(x0 + 8 * u, (y1 + y2) / 2, text=f"{name} · A", anchor="w", fill="white", font=(FONT, 8, "bold"))
+            c.create_text(x1 - 8 * u, (y1 + y2) / 2, text=f"B · {name}", anchor="e", fill="white", font=(FONT, 8, "bold"))
+            if fade and hw >= 1:
+                draw_crossfade(c, cut - max(6 * u, hw), cut + max(6 * u, hw), y1, y2, color)
 
     # ---------- montagem ----------
     def _metric(self, parent, title):

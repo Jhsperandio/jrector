@@ -10,7 +10,7 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
   - **Color:** os clipes do DaVinci em miniaturas, a comparação com a cor × o Premiere agora (arraste a linha), "Copiar cor" e um botão redondo para só exportar o LUT.
   - **SpeedRamp:** a curva grande, cinco curvas em ícones (linear, entrada, suave, saída, elástico), a força e "Aplicar no trecho".
   - **Downloader:** o link, o cartão do vídeo, Vídeo / Só áudio / Trecho, o progresso e "Baixar para o Premiere".
-  - **Autocut:** também tem o crossfade (desligado, só no áudio, ou no áudio e no vídeo).
+  - **Autocut:** também tem o crossfade (desligado, só no áudio, ou no áudio e no vídeo). Ligado, aparecem o slider da duração (20 a 1000 ms) e um exemplo da emenda entre dois clipes, com o fade do tamanho escolhido.
   - **SpeedRamp:** as alças da curva se arrastam à mão.
   - **Downloader:** o Trecho abre a prévia do vídeo com a barra de início e fim, tocar o trecho, "Início aqui" e "Fim aqui".
   - **Galeria:** busca, categorias, modo de inserir em ícones, grade de presets, o trecho de cada preset com o ponto de início (arraste) e "Inserir".
