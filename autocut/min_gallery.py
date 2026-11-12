@@ -672,4 +672,5 @@ class MinGallery:
             self.root.after_cancel(self._tick_job)
             self._tick_job = None
         self.refresh()
+        self.host.gallery._tree_at = 0.0   # abriu a Galeria: lê as pastas do projeto já no próximo ciclo
         self.root.after(50, self._tick)
