@@ -78,6 +78,11 @@ class MinCut:
         self.wave.bind("<ButtonPress-1>", self._pan_start)
         self.wave.bind("<B1-Motion>", self._pan_move)
         self.wave.bind("<Double-Button-1>", lambda e: self._set_view(None))
+        # segurando a rodinha (botão do meio) e arrastando também anda pela onda
+        self.wave.bind("<ButtonPress-2>", self._pan_start_mid)
+        self.wave.bind("<B2-Motion>", self._pan_move)
+        self.wave.bind("<ButtonRelease-2>", lambda e: (setattr(self, "_pan", None), self.wave.config(cursor="")))
+        self._ph_job = None          # relógio do marcador do que está tocando
 
         # 3. intensidade (os cinco ritmos do Autocut, do mais leve ao mais forte)
         self.level = tk.DoubleVar(value=self._current_level())
@@ -300,6 +305,47 @@ class MinCut:
                 a.set_play_mode("xfade")
             a.start_playback(0.0)
         self._paint_play()
+        self._ph_tick()
+
+    def _ph_tick(self):
+        """Marcador do trecho que está tocando: anda com o som (30 ms) e, com zoom, a onda acompanha."""
+        if self._ph_job:
+            self.root.after_cancel(self._ph_job)
+            self._ph_job = None
+        a = self.app
+        preparing = not a._play and not a.btn_play.enabled   # o Autocut ainda está montando a prévia
+        t = getattr(a, "_playhead", None) if a._play else None
+        if t is not None and self.view:
+            total, v0, v1 = self._span()
+            span = v1 - v0
+            if not v0 <= t <= v0 + span * 0.92:   # saiu da parte visível: a onda vai junto
+                self._set_view((t - span * 0.1, t - span * 0.1 + span))
+        self._draw_ph(t)
+        if a._play or preparing:
+            self._ph_job = self.root.after(30, self._ph_tick)
+        else:
+            self._paint_play()
+
+    def _draw_ph(self, t=None):
+        c, u = self.wave, self.u
+        c.delete("ph")
+        if t is None or not self._ready():
+            return
+        total, v0, v1 = self._span()
+        if not v0 <= t <= v1:
+            return
+        x0, x1 = self._wave_x0x1()
+        x = x0 + (t - v0) / max(1e-9, v1 - v0) * (x1 - x0)
+        h = c.winfo_height()
+        c.create_line(x, 9 * u, x, h - 6 * u, fill="#ffffff", width=max(1, int(1.5 * u)), tags="ph")
+        r = 4.5 * u   # o "ping": bolinha com um anel em volta, no topo da linha
+        c.create_oval(x - r - 3 * u, 6 * u - 3 * u, x + r + 3 * u, 6 * u + 2 * r + 3 * u,
+                      outline=_mix(BLOCK, "#ffffff", 0.35), width=1, tags="ph")
+        c.create_oval(x - r, 6 * u, x + r, 6 * u + 2 * r, fill=ACCENT, outline="#ffffff", width=1, tags="ph")
+        label = fmt_time(t, decimals=self.view is not None)   # com zoom, com centésimos
+        anchor = "w" if x < (x0 + x1) / 2 else "e"
+        c.create_text(x + (8 if anchor == "w" else -8) * u, 6 * u + r, text=label, anchor=anchor, fill="#ffffff",
+                      font=(FONT, 7, "bold"), tags="ph")
 
     def _step_file(self, d):
         a = self.app
@@ -349,6 +395,11 @@ class MinCut:
 
     def _pan_start(self, e):
         self._pan = (e.x, self._span()[1:]) if self.view else None
+
+    def _pan_start_mid(self, e):
+        if self.view:
+            self._pan = (e.x, self._span()[1:])
+            self.wave.config(cursor="fleur")
 
     def _pan_move(self, e):
         if not self._pan or not self.view:
@@ -458,6 +509,8 @@ class MinCut:
         self._paint_metrics()
         self._paint_button()
         self._paint_note()
+        if a._play and not self._ph_job:   # tocando (começou por outro caminho): o marcador acompanha
+            self._ph_tick()
 
     def _paint_name(self, force=False):
         a, entry = self.app, self._entry()
@@ -592,6 +645,8 @@ class MinCut:
                               capstyle="round")
             return
         self._draw_bars(c, w, h)
+        a = self.app
+        self._draw_ph(getattr(a, "_playhead", None) if a._play else None)
 
     def _peaks(self, n, t0, t1):
         """maior volume (dB) de cada uma das n barras entre t0 e t1; guardado enquanto nada disso muda"""

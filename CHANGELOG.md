@@ -23,7 +23,7 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 - **Autocut: o corte não come mais fim (nem começo) de frase.** Além do volume, o Autocut usa o detector de voz que já vem com a transcrição (Silero) e nenhum corte pode passar por cima de fala: antes, a última palavra dita baixo ou isolada entre duas pausas entrava no corte junto com o silêncio. Num vídeo de teste, o ritmo Calmo cortava 20 palavras; agora, nenhuma. As pontas de cada corte caem no ponto mais quieto ali perto, para não estalar. Sem o detector (ou num arquivo sem fala), o corte volta a ser só pelo volume.
 
 ### Adicionado
-- **Autocut: zoom na onda.** Roda do mouse aproxima no ponto do mouse, arrastar anda pela onda, Shift + roda anda para os lados e duplo clique volta a mostrar tudo. Com zoom, cada corte tem a borda marcada em vermelho e as pontas mostram o tempo.
+- **Autocut: zoom na onda.** Roda do mouse aproxima no ponto do mouse, arrastar (ou segurar a rodinha e arrastar) anda pela onda, Shift + roda anda para os lados e duplo clique volta a mostrar tudo. Ouvindo o resultado, um marcador com o tempo mostra o trecho que está tocando, e com zoom a onda acompanha. Com zoom, cada corte tem a borda marcada em vermelho e as pontas mostram o tempo.
 
 ## [3.11.0] - 2026-11-02
 
