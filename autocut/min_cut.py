@@ -299,7 +299,7 @@ class MinCut:
         self._has_key = None
         wrap = tk.Frame(body, bg=BG)
         wrap.pack(fill="x", pady=(p(12), 0))
-        self.ai_btn = PillButton(wrap, "Versão curta com IA", self._ai_toggle, glyph=AI_GLYPH, height=34, size=10)
+        self.ai_btn = PillButton(wrap, "Versão curta", self._ai_toggle, glyph=AI_GLYPH, height=34, size=10)
         self.ai_btn.pack(fill="x")
         self.ai_panel = panel = tk.Frame(wrap, bg=BG)
 
@@ -311,8 +311,18 @@ class MinCut:
         ui_min.MinSlider(panel, self.ai_target, 0.2, 0.95, 0.05, BG).pack(fill="x", pady=(p(2), 0))
         self.ai_target.trace_add("write", lambda *_: self._paint_ai())
 
+        # quem escolhe as frases: o resumo automático (offline, grátis) ou o Claude (API, com chave)
+        self.ai_mode = "claude" if ai_cut.load_key() else "offline"   # com chave salva, o Claude
+        modes = tk.Frame(panel, bg=BG)
+        modes.pack(fill="x", pady=(p(8), 0))
+        self.ai_tags = {}
+        for key, text, glyph in (("offline", "Offline (grátis)", "\uE945"), ("claude", "Claude (API)", AI_GLYPH)):
+            tag = ui_min.PillTag(modes, text, glyph, lambda k=key: self._ai_set_mode(k), height=26)
+            tag.pack(side="left", padx=(0, p(6)))
+            self.ai_tags[key] = tag
+
         self.ai_goal = self._pill_entry(panel, "O que manter ou tirar (opcional)")
-        self.ai_goal_box.pack(fill="x", pady=(p(8), 0))
+        self.ai_goal_pack = dict(fill="x", pady=(p(8), 0))
 
         self.ai_key_row = tk.Frame(panel, bg=BG)   # só aparece sem chave salva
         self.ai_key = self._pill_entry(self.ai_key_row, "Chave da API do Claude (sk-ant-…)", secret=True)
@@ -328,7 +338,7 @@ class MinCut:
         self.ai_go = PillButton(act, "Gerar", self._ai_generate, glyph=AI_GLYPH, height=30, size=9, min_width=128)
         self.ai_go.pack(side="left")
         self.ai_result = tk.Frame(act, bg=BG)
-        self.ai_clear = RoundIcon(self.ai_result, "close", "Tirar os cortes da IA", self._ai_clear, size=26,
+        self.ai_clear = RoundIcon(self.ai_result, "close", "Descartar a versão curta", self._ai_clear, size=26,
                                   glyph_size=8)
         self.ai_clear.pack(side="right")
         self.ai_switch = switch_row(self.ai_result, self.ai_on, AI_GLYPH, "", BG, command=self._ai_switched)
@@ -382,6 +392,11 @@ class MinCut:
             self.xf_more.pack_forget()
         self._paint_ai()
 
+    def _ai_set_mode(self, mode):
+        self.ai_mode = mode
+        self._ai_status = ("", MUTED)
+        self._paint_ai()
+
     def _ai_save_key(self):
         key = self._entry_text(self.ai_key)
         if not key.startswith("sk-ant-"):
@@ -412,8 +427,9 @@ class MinCut:
                 self._ai_status = (tr("Abra um vídeo primeiro."), CUT)
                 self._paint_ai()
             return
-        key = ai_cut.load_key()
-        if not key:
+        offline = self.ai_mode == "offline"
+        key = "" if offline else ai_cut.load_key()
+        if not offline and not key:
             self._ai_status = (tr("Cole a chave da API do Claude e clique em Salvar."), CUT)
             self._paint_ai()
             return
@@ -433,12 +449,15 @@ class MinCut:
         target = final * float(self.ai_target.get())
         goal = self._entry_text(self.ai_goal)
         self._ai_busy, self._ai_pending = True, False
-        self._ai_status = (tr("O Claude está lendo a transcrição…"), MUTED)
+        self._ai_status = (tr("Escolhendo as frases…") if offline else tr("O Claude está lendo a transcrição…"), MUTED)
         self._paint_ai()
 
         def work():
             try:
-                cuts, summary = ai_cut.plan(segs, total, final, target, goal, key)
+                if offline:
+                    cuts, summary = ai_cut.summarize(segs, total, final, target)
+                else:
+                    cuts, summary = ai_cut.plan(segs, total, final, target, goal, key)
                 res = (cuts, summary, None)
             except ai_cut.AiError as e:
                 res = (None, "", str(e))
@@ -483,7 +502,15 @@ class MinCut:
         if self._has_key is None:
             self._has_key = bool(ai_cut.load_key())
         has_key = self._has_key
-        show_key = not has_key and bool(self.ai_panel.winfo_manager())
+        claude = self.ai_mode == "claude"
+        for k, tag in self.ai_tags.items():
+            tag.set_on(k == self.ai_mode)
+        if claude != bool(self.ai_goal_box.winfo_manager()):   # o objetivo só vale para o Claude
+            if claude:
+                self.ai_goal_box.pack(before=self.ai_act, **self.ai_goal_pack)
+            else:
+                self.ai_goal_box.pack_forget()
+        show_key = claude and not has_key and bool(self.ai_panel.winfo_manager())
         if show_key != bool(self.ai_key_row.winfo_manager()):
             if show_key:
                 self.ai_key_row.pack(fill="x", pady=(px(self.page, 8), 0), before=self.ai_act)
@@ -498,7 +525,7 @@ class MinCut:
             else:
                 self.ai_result.pack_forget()
         if cuts:
-            self.ai_switch.winfo_children()[-1].config(text=f"{tr('Cortes da IA')} ({len(cuts)})")
+            self.ai_switch.winfo_children()[-1].config(text=f"{tr('Versão curta')} ({len(cuts)})")
         self.ai_go.set_text(tr("Gerando…") if self._ai_busy else (tr("Gerar de novo") if cuts else tr("Gerar")))
         self.ai_go.set_enabled(not self._ai_busy)
         text, color = self._ai_status
