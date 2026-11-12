@@ -1,8 +1,8 @@
 """Componentes do visual minimalista do Jrector: uma coluna estreita, cantos arredondados, ícones no lugar de nomes.
 
 Regras (as mesmas em todas as telas):
-  - um só botão azul por tela, em pílula, embaixo, dizendo o que faz (PillButton primary);
-  - cartão 16 px de raio, blocos internos 12 px, botões e chips em pílula;
+  - um só botão de ação por tela, embaixo, dizendo o que faz (PillButton primary): contornado, cantos de 12 px;
+  - cartão 16 px de raio, blocos internos 12 px, botões secundários e chips em pílula;
   - ícones da fonte de ícones do Windows (Segoe Fluent Icons; Segoe MDL2 Assets no Windows 10);
   - azul só no que está escolhido e no botão principal; verde/vermelho só na conexão.
 Tamanhos em px "de 100%": multiplique por unit (unit(root)) ao desenhar em Canvas.
@@ -11,8 +11,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from . import settings
-from .app import (ACCENT, ACCENT_HOVER, BG, BORDER, CARD, FIELD, FONT, MONO, MUTED, ON_FG, PANEL, TAB_ON, TEXT, G,
-                  Slider, Toggle, Tooltip, _mix, round_rect, tr)
+from .app import (ACCENT, BG, BORDER, CARD, FONT, MONO, MUTED, ON_FG, PANEL, TAB_ON, TEXT, G,
+                  Slider, Tooltip, _mix, round_rect, tr)
 
 # cores do visual (derivadas do tema escolhido)
 SURFACE = BG             # fundo da tela: a própria janela é o cartão (nenhuma tela ganha outro por cima)
@@ -20,6 +20,8 @@ BLOCK = CARD             # blocos internos (onda, números, linhas de lista)
 OK, BAD = "#3fae6f", "#e5483f"
 OK_BG, BAD_BG = _mix(PANEL, OK, 0.18), _mix(PANEL, BAD, 0.18)
 CUT = "#e24b4a"          # trecho que sai
+LINE = G("#3a3a3a")      # contorno dos quadrados de ícone, das teclas e dos botões
+LINE_HOVER = G("#5a5a5a")
 
 ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
 GLYPH = {
@@ -112,8 +114,8 @@ class IconTile(_Canvas):
         if self.on:
             fill, outline, fg = ACCENT, ACCENT, ON_FG
         else:
-            fill, outline, fg = (TAB_ON if self.hover else BLOCK), BORDER, (TEXT if self.hover else MUTED)
-        round_rect(self, 1, 1, w - 1, h - 1, 10 * self.u, fill=fill, outline=outline)
+            fill, outline, fg = (TAB_ON if self.hover else BG), (LINE_HOVER if self.hover else LINE), TEXT
+        round_rect(self, 1, 1, w - 1, h - 1, 9 * self.u, fill=fill, outline=outline)
         self.create_text(w / 2, h / 2, text=self.glyph, fill=fg, font=(icon_font(self), self.glyph_size))
 
 
@@ -141,8 +143,8 @@ class RoundIcon(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        fill = TAB_ON if self.hover and self.enabled else BLOCK
-        self.create_oval(1, 1, w - 1, h - 1, fill=fill, outline=BORDER)
+        fill = TAB_ON if self.hover and self.enabled else BG
+        self.create_oval(1, 1, w - 1, h - 1, fill=fill, outline=LINE_HOVER if self.hover else LINE)
         self.create_text(w / 2, h / 2, text=self.glyph, fill=TEXT if self.enabled else G("#5e5e5e"),
                          font=(icon_font(self), self.glyph_size))
 
@@ -187,24 +189,19 @@ class PillButton(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        if self.primary:
-            fill = ACCENT_HOVER if self.hover else ACCENT
-            fg, outline = "white", fill
-            if not self.enabled:
-                fill = outline = _mix(ACCENT, BG, 0.55)
-                fg = _mix("#ffffff", BG, 0.35)
-        else:
-            fill = TAB_ON if self.hover and self.enabled else BLOCK
-            outline, fg = BORDER, TEXT if self.enabled else G("#5e5e5e")
+        fill = TAB_ON if self.hover and self.enabled else BG
+        outline = LINE_HOVER if self.hover and self.enabled else (G("#4a4a4a") if self.primary else LINE)
+        fg = (ON_FG if self.primary else TEXT) if self.enabled else G("#5e5e5e")
         if self.pressed:
             fill = _mix(fill, "#000000", 0.2)
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=fill, outline=outline)
+        radius = 12 * self.u if self.primary else (h - 2) / 2
+        round_rect(self, 1, 1, w - 1, h - 1, radius, fill=fill, outline=outline)
         font = (FONT, self.fsize, "bold" if self.primary else "normal")
         if self.glyph:
             tw = tkfont.Font(root=self, font=font).measure(self.text)
             gap = 22 * self.u
             x0 = (w - tw - gap) / 2
-            self.create_text(x0 + 7 * self.u, h / 2, text=self.glyph, fill=fg, font=(icon_font(self), self.fsize - 1))
+            self.create_text(x0 + 7 * self.u, h / 2, text=self.glyph, fill=fg, font=(icon_font(self), self.fsize - 2))
             self.create_text(x0 + gap, h / 2, text=self.text, fill=fg, font=font, anchor="w")
         else:
             self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=font)
@@ -341,7 +338,7 @@ class KeyCap(_Canvas):
 
     @staticmethod
     def _width_for(parent, text):
-        return (tkfont.Font(root=parent, font=(MONO, 9)).measure(text) + 20 * unit(parent)) / unit(parent)
+        return (tkfont.Font(root=parent, font=(MONO, 9, "bold")).measure(text) + 22 * unit(parent)) / unit(parent)
 
     def set(self, text, recording=False):
         self.text, self.recording = text, recording
@@ -351,9 +348,10 @@ class KeyCap(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        outline = ACCENT if self.recording else (MUTED if self.hover and self.command else G("#3a3a3a"))
-        round_rect(self, 1, 1, w - 1, h - 1, 8 * self.u, fill=FIELD, outline=outline)
-        self.create_text(w / 2, h / 2, text=self.text, fill=ACCENT if self.recording else TEXT, font=(MONO, 9))
+        outline = ACCENT if self.recording else (TEXT if self.hover and self.command else G("#6a6a6a"))
+        round_rect(self, 1, 1, w - 1, h - 1, 8 * self.u, fill=BG, outline=outline)
+        self.create_text(w / 2, h / 2, text=self.text, fill=ACCENT if self.recording else TEXT,
+                         font=(MONO, 9, "bold"))
 
 
 class Progress(tk.Canvas):
@@ -377,11 +375,74 @@ class Progress(tk.Canvas):
             round_rect(self, 0, 0, x, h, h / 2, fill=ACCENT, outline=ACCENT)
 
 
+class Switch(_Canvas):
+    """Interruptor em pílula (34 × 20): azul ligado, cinza desligado, bolinha branca."""
+
+    def __init__(self, parent, variable, command=None):
+        super().__init__(parent, 34, 20)
+        self.var, self.command = variable, command
+        self.pos = 1.0 if variable.get() else 0.0
+        self.bind("<ButtonRelease-1>", self._click)
+        variable.trace_add("write", lambda *_: self._animate())
+        self.draw()
+
+    def _click(self, _):
+        self.var.set(not self.var.get())
+        if self.command:
+            self.command()
+
+    def _animate(self, i=1):
+        end = 1.0 if self.var.get() else 0.0
+        self.pos += (end - self.pos) * min(1.0, i / 4)
+        self.draw()
+        if abs(self.pos - end) > 0.01 and i < 8:
+            self.after(15, lambda: self._animate(i + 1))
+        else:
+            self.pos = end
+            self.draw()
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.size()
+        fill = _mix(G("#4a4a4a"), ACCENT, self.pos)
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, h / 2, fill=fill, outline=fill)
+        r = h / 2 - 3 * self.u
+        x = h / 2 + self.pos * (w - h)
+        self.create_oval(x - r, h / 2 - r, x + r, h / 2 + r, fill="#ffffff", outline="#ffffff")
+
+
+class MinSlider(Slider):
+    """Slider do mockup: trilho de 4 px, parte azul e bolinha branca de 16 px."""
+
+    def __init__(self, parent, variable, lo, hi, step, bg):
+        super().__init__(parent, variable, lo, hi, step, bg, height=14)
+        self.u = unit(parent)
+        self.config(height=int(20 * self.u))
+        self.knob = 7.0
+
+    def _grow(self, size):
+        self.knob = {3.5: 7.0, 4.5: 8.0, 5.5: 8.5}.get(size, size)
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        cy, u = h / 2, self.u
+        frac = (min(self.hi, max(self.lo, self._value())) - self.lo) / (self.hi - self.lo)
+        x = 11 + frac * (w - 22)
+        round_rect(self, 11 - 2 * u, cy - 2 * u, w - 11 + 2 * u, cy + 2 * u, 2 * u, fill=G("#3a3a3a"),
+                   outline=G("#3a3a3a"))
+        if x > 11:
+            round_rect(self, 11 - 2 * u, cy - 2 * u, x, cy + 2 * u, 2 * u, fill=ACCENT, outline=ACCENT)
+        k = self.knob * u
+        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline=G("#9a9a9a"))
+
+
 def icon_slider(parent, variable, lo, hi, step, left, right, bg, left_tip="", right_tip=""):
     """Slider com um ícone de cada lado (Leve … Forte). Devolve a linha."""
     row = tk.Frame(parent, bg=bg)
     glyph_label(row, left, bg, tip=left_tip).pack(side="left")
-    s = Slider(row, variable, lo, hi, step, bg, height=14)
+    s = MinSlider(row, variable, lo, hi, step, bg)
     s.pack(side="left", fill="x", expand=True, padx=8)
     glyph_label(row, right, bg, tip=right_tip).pack(side="left")
     row.slider = s
@@ -391,8 +452,8 @@ def icon_slider(parent, variable, lo, hi, step, left, right, bg, left_tip="", ri
 def switch_row(parent, variable, glyph, text, bg, command=None):
     """Interruptor + ícone + nome (o nome fica: um interruptor sem nome não diz o que faz)."""
     row = tk.Frame(parent, bg=bg)
-    Toggle(row, variable, bg, command=command).pack(side="left")
-    glyph_label(row, glyph, bg, fg=TEXT, size=11).pack(side="left", padx=(2, 6))
+    Switch(row, variable, command=command).pack(side="left")
+    glyph_label(row, glyph, bg, fg=TEXT, size=11).pack(side="left", padx=(8, 6))
     tk.Label(row, text=tr(text), bg=bg, fg=TEXT, font=(FONT, 10)).pack(side="left")
     return row
 

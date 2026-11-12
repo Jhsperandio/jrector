@@ -3,16 +3,17 @@
 Quem baixa é o Downloader completo (host.download), montado escondido: esta tela só lê as informações do link,
 põe o item na fila dele e mostra o progresso do download atual.
 """
+import math
 import os
-import re
 import threading
 import tkinter as tk
 import urllib.request
 from tkinter import font as tkfont
 
-from . import ui_min, ytdl
-from .app import BG, BORDER, CUT_FG, EDITOR_NAMES, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED, TEXT, G, round_rect, tr
-from .downloader import Item
+from . import downloader, ui_min, ytdl
+from .app import (BG, BORDER, CUT_FG, EDITOR_NAMES, FIELD, FONT, MARGIN_FG, MAX_LINE, MONO, MUTED, TEXT, G, _mix,
+                  round_rect, tr)
+from .downloader import Item, fmt_clock
 from .ui_min import ACCENT, BLOCK, SURFACE, px
 
 THUMB_W, THUMB_H = 120, 68
@@ -25,17 +26,6 @@ def fmt_time(sec):
     sec = int(round(sec or 0))
     h, m, s = sec // 3600, sec // 60 % 60, sec % 60
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
-
-
-def parse_time(text):
-    """'1:02:03.5', '03:12', '75' -> segundos (None se não der para ler)"""
-    text = (text or "").strip().replace(",", ".")
-    if not re.fullmatch(r"\d+(\.\d+)?(:\d+(\.\d+)?){0,2}", text):
-        return None
-    total = 0.0
-    for part in text.split(":"):
-        total = total * 60 + float(part)
-    return total
 
 
 def best_height(info, h264):
@@ -110,12 +100,63 @@ class PillEntry(tk.Canvas):
         self._hint()
 
 
+class RoundView(tk.Canvas):
+    """Tela da prévia com cantos de 12 px. O player do Downloader apaga e redesenha o quadro a cada frame, então os
+    cantos (da cor do fundo) voltam por cima a cada imagem ou texto novo."""
+
+    def __init__(self, parent, radius=12, **kw):
+        super().__init__(parent, bg=G("#0b0b0b"), highlightthickness=0, **kw)
+        self.r, self.outer = radius * ui_min.unit(parent), parent.cget("bg")
+        self.bind("<Configure>", lambda e: self.corners(), add="+")
+
+    def create_image(self, *a, **kw):
+        item = super().create_image(*a, **kw)
+        self.corners()
+        return item
+
+    def create_text(self, *a, **kw):
+        item = super().create_text(*a, **kw)
+        self.corners()
+        return item
+
+    def corners(self):
+        self.delete("corner")
+        w, h, r = self.winfo_width(), self.winfo_height(), self.r
+        if w < 4:
+            return
+        for cx, cy, x0, y0 in ((r, r, 0, 0), (w - r, r, w, 0), (w - r, h - r, w, h), (r, h - r, 0, h)):
+            a0 = math.atan2(y0 - cy, x0 - cx)
+            pts = [x0, y0]
+            for i in range(9):   # o quarto de círculo virado para o canto
+                ang = a0 - math.pi / 4 + math.pi / 2 * i / 8
+                pts += [cx + r * math.cos(ang), cy + r * math.sin(ang)]
+            self.create_polygon(pts, fill=self.outer, outline=self.outer, tags="corner")
+        self.tag_raise("corner")
+
+
+class _Quiet:
+    """No lugar dos widgets do painel antigo que a tela mínima não mostra (título, Baixar trecho, a caixa)."""
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+class _PlayButton:
+    """O Downloader troca o texto do botão (▶ Tocar / ■ Parar); aqui vira o ícone de tocar/pausar."""
+
+    def __init__(self, icon):
+        self.icon = icon
+
+    def set_text(self, text):
+        playing = text.startswith("■")
+        self.icon.set_glyph("pause" if playing else "play", "Parar" if playing else "Tocar o trecho")
+
+
 class MinDownload:
     def __init__(self, parent, host):
         self.host, self.page = host, parent
         self.root = parent.winfo_toplevel()
         self.url = tk.StringVar()
-        self.start, self.end = tk.StringVar(value="00:00"), tk.StringVar(value="00:00")
         self.audio, self.trim_on = False, False
         self.info = None              # {url, title, duration, height, thumbnail} do link carregado
         self._token = 0               # muda a cada link lido: respostas atrasadas são ignoradas
@@ -124,6 +165,9 @@ class MinDownload:
         self._last = None             # último item que esta tela pôs na fila (mostra o final dele)
         self._photo = None
         self._note = None             # aviso (trecho inválido) mostrado na linha do progresso
+        self._saved = None            # widgets do painel de trecho antigo enquanto o Downloader usa os desta tela
+        self._view_h = 0
+        self._view_msg = ""
         u = ui_min.unit(parent)
 
         wrap = tk.Frame(parent, bg=BG)
@@ -174,17 +218,31 @@ class MinDownload:
         for i, t in enumerate((self.t_video, self.t_audio, self.t_trim)):
             t.pack(side="left", padx=(0 if i == 0 else px(parent, 6), 0))
 
-        # trecho: de 00:00 até 03:12
-        self.trim_row = tk.Frame(f, bg=SURFACE)
-        tk.Label(self.trim_row, text=tr("de"), bg=SURFACE, fg=MUTED, font=(FONT, 9)).pack(side="left")
-        self.f_start = PillEntry(self.trim_row, self.start, "", height=28, width=78, size=9, justify="center")
-        self.f_start.pack(side="left", padx=px(parent, 6))
-        tk.Label(self.trim_row, text=tr("até"), bg=SURFACE, fg=MUTED, font=(FONT, 9)).pack(side="left")
-        self.f_end = PillEntry(self.trim_row, self.end, "", height=28, width=78, size=9, justify="center")
-        self.f_end.pack(side="left", padx=(px(parent, 6), 0))
-        for fe in (self.f_start, self.f_end):
-            fe.entry.bind("<FocusOut>", lambda e: self._tidy_times(), add="+")
-            fe.entry.bind("<Return>", lambda e: self._tidy_times(), add="+")
+        # trecho: prévia do vídeo, barra de tempo (alças azuis + linha branca) e os botões do trecho
+        self.trim_box = tk.Frame(f, bg=SURFACE)
+        self.view = RoundView(self.trim_box, height=px(parent, 160))
+        self.view.pack(fill="x")
+        self.view.bind("<Configure>", lambda e: self._view_resized(), add="+")
+        self.tbar = tk.Canvas(self.trim_box, height=px(parent, 40), bg=SURFACE, highlightthickness=0,
+                              cursor="sb_h_double_arrow")
+        self.tbar.pack(fill="x", pady=(px(parent, 8), 0))
+        self.tbar.bind("<Configure>", lambda e: self._draw_bar())
+        d = host.download
+        self.tbar.bind("<Button-1>", lambda e: self._bridged() and d._trim_press(e))
+        self.tbar.bind("<B1-Motion>", lambda e: self._bridged() and d._trim_drag(e))
+        self.tbar.bind("<ButtonRelease-1>", lambda e: self._bridged() and d._trim_release(e))
+        icons = tk.Frame(self.trim_box, bg=SURFACE)
+        icons.pack(fill="x", pady=(px(parent, 8), 0))
+        self.i_play = ui_min.RoundIcon(icons, "play", "Tocar o trecho", self._play)
+        self.i_start = ui_min.RoundIcon(icons, "\ue892", "Início aqui", lambda: self._set_here("start"))
+        self.i_end = ui_min.RoundIcon(icons, "\ue893", "Fim aqui", lambda: self._set_here("end"))
+        self.i_reset = ui_min.RoundIcon(icons, "\ue7a7", "Vídeo inteiro", self._reset)
+        for i, btn in enumerate((self.i_play, self.i_start, self.i_end, self.i_reset)):
+            btn.pack(side="left", padx=(0 if i == 0 else px(parent, 6), 0))
+        self.times = tk.Label(icons, text="", bg=SURFACE, fg=MUTED, font=(MONO, 9), anchor="e")
+        self.times.pack(side="right")
+        self.page.bind("<Unmap>", lambda e: e.widget is self.page and self._close_trim(), add="+")
+        self.page.bind("<Map>", lambda e: e.widget is self.page and self.trim_on and self._open_trim(), add="+")
 
         # 4. progresso do download atual
         self.prog = tk.Frame(f, bg=SURFACE)
@@ -224,6 +282,7 @@ class MinDownload:
                 self._token += 1
                 self.info, self._loading_url = None, None
                 self._show_empty()
+                self._open_trim()
             return
         if url == self._loading_url or (self.info and self.info["url"] == url):
             return
@@ -256,6 +315,7 @@ class MinDownload:
         if token != self._token:
             return
         self.set_info(data)
+        self._open_trim()
         if data["thumbnail"]:
             threading.Thread(target=self._load_thumb, args=(token, data["thumbnail"]), daemon=True).start()
 
@@ -268,8 +328,6 @@ class MinDownload:
         self._fit_title()
         parts = [fmt_time(data["duration"]) if data["duration"] else "", f"{data['height']}p" if data["height"] else ""]
         self.meta.config(text=" · ".join(p for p in parts if p), fg=MUTED)
-        self.start.set("00:00")
-        self.end.set(fmt_time(data["duration"]) if data["duration"] else "00:00")
         self._draw_thumb_placeholder()
         if image is not None:
             self._show_thumb(self._token, image)
@@ -342,35 +400,164 @@ class MinDownload:
         self.trim_on, self._note = not self.trim_on, None
         self.t_trim.set_on(self.trim_on)
         if self.trim_on:
-            self.trim_row.pack(fill="x", pady=(px(self.page, 10), 0), after=self.t_video.master)
+            self.thumb.pack_forget()   # a prévia grande já mostra o vídeo: o cartão fica só com o título
+            self.text.pack_configure(padx=0)
+            self.trim_box.pack(fill="x", pady=(px(self.page, 12), 0), after=self.t_video.master)
+            self._open_trim()
         else:
-            self.trim_row.pack_forget()
+            self._close_trim()
+            self.trim_box.pack_forget()
+            self.thumb.pack(side="left", anchor="n", before=self.text)
+            self.text.pack_configure(padx=(px(self.page, 10), 0))
+        self._refresh_button()
 
-    def _tidy_times(self):
-        """reescreve os tempos no formato 00:00 (e dentro da duração)"""
-        self._note = None
-        dur = (self.info or {}).get("duration") or 0
-        s, e = parse_time(self.start.get()), parse_time(self.end.get())
-        if s is not None:
-            self.start.set(fmt_time(min(s, dur) if dur else s))
-        if e is not None:
-            self.end.set(fmt_time(min(e, dur) if dur else e))
+    # ---------- trecho: quem toca, lê quadros e guarda início/fim é o Downloader (d.trim, d.tplayer) ----------
+    def _bridged(self):
+        return self._saved is not None
+
+    def _bridge(self):
+        """o painel de trecho do Downloader passa a desenhar nesta tela (até _unbridge)"""
+        d = self.host.download
+        if self._saved is None:
+            d.close_trim()   # fecha o painel antigo, se estava aberto
+            names = ("t_view", "t_bar", "t_times", "t_play", "t_title", "t_go", "trim_box")
+            self._saved = ({n: getattr(d, n) for n in names}, downloader.TRIM_H)
+            d.t_view, d.t_bar, d.t_times = self.view, self.tbar, self.times
+            d.t_play, d.t_title, d.t_go, d.trim_box = _PlayButton(self.i_play), _Quiet(), _Quiet(), _Quiet()
+            d._trim_draw = self._draw_bar          # a barra no visual novo; arrastar continua sendo dele
+        if self._view_h:
+            d._trim_size(self._view_h)
+
+    def _unbridge(self):
+        """devolve ao painel antigo os widgets dele (e para a prévia)"""
+        d = self.host.download
+        if self._saved is None:
+            return
+        d.close_trim()
+        widgets, trim_h = self._saved
+        for n, w in widgets.items():
+            setattr(d, n, w)
+        d.__dict__.pop("_trim_draw", None)
+        d._trim_size(trim_h)
+        self._saved = None
+
+    def _open_trim(self):
+        """abre a prévia do link atual (o Downloader lê o vídeo direto do YouTube)"""
+        if not self.trim_on or not self.page.winfo_ismapped():
+            return
+        url, d = self._link(), self.host.download
+        if not url:
+            self._unbridge()
+            self._view_message("Cole o link para escolher o trecho")
+            self._draw_bar()
+            return
+        if self._saved is not None and d.trim and d.trim["url"] == url:
+            return
+        self._bridge()
+        self._view_msg = ""
+        d.url_var.set(url)
+        d.open_trim()
+        self.i_play.set_glyph("play", "Tocar o trecho")
+
+    def _close_trim(self):
+        self._unbridge()
+
+    def _view_message(self, text=None):
+        """aviso no meio da prévia enquanto não há vídeo (redesenhado quando a prévia muda de tamanho)"""
+        if text is not None:
+            self._view_msg = tr(text)
+        v = self.view
+        v.delete("all")
+        w, h = v.winfo_width(), v.winfo_height()
+        if w < 20:
+            w, h = px(self.page, 320), self._view_h or px(self.page, 160)
+        v.create_text(w / 2, h / 2, text=self._view_msg, fill=MUTED, font=(FONT, 9))
+
+    def _view_resized(self):
+        h = round(self.view.winfo_width() * 9 / 16)
+        if h > 20 and abs(h - self._view_h) > 1:
+            self._view_h = h
+            self.view.config(height=h)
+            if self._saved is None and self._view_msg:
+                self.root.after_idle(self._view_message)
+            if self._saved is not None:
+                d = self.host.download
+                d._trim_size(h)
+                if d.trim and d.trim["meta"]:
+                    d._trim_frame(d.trim["pos"])
+
+    def _trim(self):
+        d = self.host.download
+        return d.trim if self._saved is not None and d.trim else None
+
+    def _play(self):
+        d = self.host.download
+        if not self._trim():
+            return
+        if d._t_active:
+            d._trim_toggle()
+        else:
+            d._trim_play_section()
+
+    def _set_here(self, which):
+        if self._trim():
+            self.host.download._trim_set_here(which)
+
+    def _reset(self):
+        if self._trim():
+            self.host.download._trim_reset()
+
+    def _draw_bar(self):
+        """barra do trecho: fundo BLOCK com a onda do áudio, alças azuis no início/fim e a linha branca"""
+        c, t = self.tbar, self._trim()
+        c.delete("all")
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 10:
+            return
+        u = ui_min.unit(c)
+        round_rect(c, 0, 0, w, h, 12 * u, fill=BLOCK, outline=BLOCK)
+        dim, lit = _mix(BLOCK, MUTED, 0.45), _mix(BLOCK, TEXT, 0.75)
+        dur = t["dur"] if t else 0
+        xs, xe = (t["start"] / dur * w, t["end"] / dur * w) if dur > 0 else (0, w)
+        peaks, mid, amp = (t or {}).get("peaks") or [], h / 2, h / 2 - 7 * u
+        if len(peaks) > 1:
+            n = len(peaks)
+            step = max(1, int(n / max(1, w / (3 * u))))   # uma barrinha a cada ~3 px
+            for i in range(0, n, step):
+                x = i / (n - 1) * w
+                if x < 4 * u or x > w - 4 * u:
+                    continue
+                y = max(max(peaks[i:i + step]) * amp, 0.75 * u)
+                c.create_line(x, mid - y, x, mid + y, fill=lit if xs <= x <= xe else dim, width=max(1, int(u)))
+        else:
+            c.create_line(8 * u, mid, w - 8 * u, mid, fill=dim, width=max(1, int(u)))
+        if dur <= 0:
+            self.times.config(text="")
+            return
+        hw, line = 6 * u, max(2, round(2 * u))
+        a = min(max(0, xs - hw / 2), w - 2 * hw)
+        b = max(min(w, xe + hw / 2), a + 2 * hw)
+        c.create_line(a + hw / 2, line / 2, b - hw / 2, line / 2, fill=ACCENT, width=line)   # bordas do trecho
+        c.create_line(a + hw / 2, h - line / 2, b - hw / 2, h - line / 2, fill=ACCENT, width=line)
+        for x0 in (a, b - hw):   # alças de início e fim
+            round_rect(c, x0, 0, x0 + hw, h, hw / 2, fill=ACCENT, outline=ACCENT)
+            c.create_line(x0 + hw / 2, h / 2 - 5 * u, x0 + hw / 2, h / 2 + 5 * u, fill="#ffffff", width=1)
+        p = t["pos"] / dur * w
+        c.create_line(p, 3 * u, p, h - 3 * u, fill="#ffffff", width=max(1, round(1.5 * u)), tags="pos")
+        self.times.config(text=f"{fmt_clock(t['start'])} – {fmt_clock(t['end'])}")
 
     def _section(self):
         """(início, fim) em segundos, None = vídeo inteiro; levanta ValueError com a explicação"""
         if not self.trim_on:
             return None
-        dur = (self.info or {}).get("duration") or 0
-        s, e = parse_time(self.start.get()), parse_time(self.end.get())
-        if s is None or e is None:
-            raise ValueError("Escreva o trecho como 01:20 até 02:45.")
-        if dur:
-            e = min(e, dur)
-        if e - s < 0.1:
-            raise ValueError("O fim do trecho precisa vir depois do início.")
-        if s <= 0.05 and (not dur or e >= dur - 0.05):
-            return None   # o vídeo inteiro marcado = download normal
-        return round(s, 3), round(e, 3)
+        t = self._trim()
+        if not t or not t["meta"]:
+            raise ValueError("Espere a prévia do vídeo abrir para marcar o trecho.")
+        if t["dur"] <= 0:
+            raise ValueError("Esse vídeo não informa a duração: desligue o Trecho para baixar.")
+        if t["start"] > 0.05 or t["end"] < t["dur"] - 0.05:   # o vídeo inteiro marcado = download normal
+            return round(t["start"], 3), round(t["end"], 3)
+        return None
 
     # ---------- baixar ----------
     def download(self):
@@ -437,7 +624,8 @@ class MinDownload:
 
     def _refresh_button(self):
         app_name, _ = self.host.download.target()
-        self.btn.set_text(tr("Baixar para o ") + EDITOR_NAMES[app_name] if app_name else "Baixar")
+        verb = tr("Baixar trecho") if self.trim_on else tr("Baixar")
+        self.btn.set_text(verb + tr(" para o ") + EDITOR_NAMES[app_name] if app_name else verb)
 
     def _poll(self):
         if self._poll_job:
@@ -471,4 +659,6 @@ class MinDownload:
 
     def on_show(self):
         self._poll()
+        if self.trim_on:
+            self._open_trim()
 

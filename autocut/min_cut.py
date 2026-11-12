@@ -87,6 +87,21 @@ class MinCut:
         switch_row(sw, self.app.fail_on, "speech", "Erros de fala", BG,
                    command=lambda: self._switched(self.app.fail_on)).grid(row=0, column=1, sticky="w")
 
+        # 4b. crossfade nos cortes (a variável do Autocut: none / audio / both; a duração fica a de antes)
+        xf = tk.Frame(body, bg=BG)
+        xf.pack(fill="x", pady=(px(parent, 12), 0))
+        self.xf_on = tk.BooleanVar(value=self.app.xfade.get() != "none")
+        self._xf_kind = self.app.xfade.get() if self.app.xfade.get() != "none" else "audio"
+        switch_row(xf, self.xf_on, "", "Crossfade", BG, command=self._xfade_switched).pack(side="left")
+        self.xf_tags = tk.Frame(xf, bg=BG)
+        self.xf_tag = {}
+        for kind, text, glyph in (("both", "Áudio e vídeo", "movie"), ("audio", "Áudio", "music")):
+            t = ui_min.PillTag(self.xf_tags, text, glyph, lambda k=kind: self._xfade_kind(k), height=26)
+            t.pack(side="right", padx=(px(parent, 6), 0))
+            self.xf_tag[kind] = t
+        self.app.xfade.trace_add("write", lambda *_: self._paint_xfade())
+        self._paint_xfade()
+
         # 5. números
         nums = tk.Frame(body, bg=BG)
         nums.pack(fill="x", pady=(px(parent, 18), 0))
@@ -107,6 +122,29 @@ class MinCut:
 
         self._setup_drop()
         self._sync()
+
+    # ---------- crossfade ----------
+    def _xfade_switched(self):
+        self.app.xfade.set(self._xf_kind if self.xf_on.get() else "none")
+
+    def _xfade_kind(self, kind):
+        self._xf_kind = kind
+        self.app.xfade.set(kind)
+
+    def _paint_xfade(self):
+        kind = self.app.xfade.get()
+        on = kind != "none"
+        if on:
+            self._xf_kind = kind
+        if self.xf_on.get() != on:
+            self.xf_on.set(on)
+        if on != bool(self.xf_tags.winfo_manager()):   # as opções só aparecem com o crossfade ligado
+            if on:
+                self.xf_tags.pack(side="right")
+            else:
+                self.xf_tags.pack_forget()
+        for k, t in self.xf_tag.items():
+            t.set_on(k == kind)
 
     # ---------- montagem ----------
     def _metric(self, parent, title):
@@ -364,12 +402,13 @@ class MinCut:
         mode = a.mode.get()
         final = total if mode in ("disable", "mute", "gap") else total - removed
         share = removed / total if total else 0.0
-        rows = {"Original": (total, ""), "Final": (final, f"{final / total * 100:.0f}%" if total else ""),
-                "Removido": (removed, f"{share * 100:.0f}%")}
-        for title, (sec, pct_text) in rows.items():
+        # como no mockup: Original e Final em tempo, Removido em porcentagem
+        rows = {"Original": fmt_time(total, decimals=False), "Final": fmt_time(final, decimals=False),
+                "Removido": f"{share * 100:.0f}%"}
+        for title, text in rows.items():
             value, pct = self.metrics[title]
-            value.config(text=fmt_time(sec, decimals=False))
-            pct.config(text=pct_text)
+            value.config(text=text)
+            pct.config(text="")
 
     def _paint_button(self):
         a = self.app

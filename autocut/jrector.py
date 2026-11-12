@@ -2,8 +2,8 @@
 Galeria e o CapMarker ficam na engrenagem. Roda em segundo plano nos ícones ocultos.
 
 Cada ferramenta tem duas telas: a mínima (min_*.py, a que aparece nos ícones) e a completa de antes (App, Color,
-Ramp, Downloader), que continua montada por baixo e faz o trabalho; a mínima só chama os métodos dela. A completa do
-Autocut, a Galeria e o CapMarker abrem pela engrenagem, e a janela alarga só enquanto uma delas está aberta.
+Ramp, Downloader), que continua montada por baixo e faz o trabalho; a mínima só chama os métodos dela. As completas nunca
+aparecem.
 """
 import ctypes
 import json
@@ -24,7 +24,9 @@ from .app import (G, ON_FG, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIEL
 from .downloader import Downloader, ProgressBar
 from .min_color import MinColor
 from .min_cut import MinCut
+from .min_capmarker import MinCapMarker
 from .min_download import MinDownload
+from .min_gallery import MinGallery
 from .min_ramp import MinRamp
 from .min_settings import MinSettings
 from .version import VERSION
@@ -32,9 +34,10 @@ from .version import VERSION
 STATE_FILE = os.path.join(paths.DATA_DIR, "jrector.json")
 # barra de cima: só ícones (o nome aparece passando o mouse)
 NAV = (("cut", "cut", "Autocut"), ("color", "color", "Color"), ("ramp", "ramp", "SpeedRamp"),
-       ("download", "download", "Downloader"))
-MINIMAL = ("cut", "color", "ramp", "download", "settings")       # telas da coluna estreita
-FULL = ("cut_full", "color_full", "ramp_full", "download_full", "finder_full", "gallery", "chapters")
+       ("download", "download", "Downloader"), ("gallery", "gallery", "Galeria"), ("chapters", "flag", "CapMarker"))
+MINIMAL = ("cut", "color", "ramp", "download", "gallery", "chapters", "settings")   # as telas (coluna estreita)
+# as telas completas de antes: ficam escondidas fazendo o trabalho, nunca aparecem
+HIDDEN = ("cut_full", "color_full", "ramp_full", "download_full", "finder_full", "gallery_full", "chapters_full")
 EDITOR_SHORT = {"premiere": "Pr", "resolve": "Dv", "filmcraft": "Fc"}
 EDITOR_NAME = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
 CLOSE_HOVER = "#c42b1c"
@@ -71,9 +74,7 @@ class Jrector:
             root.iconbitmap(default=os.path.join(ASSETS, "icon.ico"))
         except tk.TclError:
             pass
-        k = settings.scale_factor()   # tamanho da interface: as fontes já crescem pelo tk scaling, a janela acompanha
-        u = ui_min.unit(root)
-        self.full_h = min(int(1010 * k), root.winfo_screenheight() - 80)
+        u = ui_min.unit(root)   # DPI x tamanho da interface (as fontes já crescem pelo tk scaling)
         root.geometry(f"{int(380 * u)}x{int(660 * u)}+40+10")
         if THEME["alpha"] < 1:   # Liquid Glass: janela levemente transparente
             root.attributes("-alpha", THEME["alpha"])
@@ -101,39 +102,40 @@ class Jrector:
             w.bind("<B1-Motion>", self._drag_move)
         name.bind("<Button-3>", lambda e: SettingsDialog(self))
         self.status = ui_min.StatusPill(top)
-        self.status.pack(side="right")
+        self.status.pack(side="right", padx=(int(10 * u), 0))
         nav = tk.Frame(top, bg=BG)
         nav.pack(side="left")
         self.tiles = {}
         for key, glyph, tip in NAV:
-            t = ui_min.IconTile(nav, glyph, tip, lambda k=key: self.show(k), size=(34, 30), glyph_size=12)
-            t.pack(side="left", padx=(0, int(5 * u)))
+            t = ui_min.IconTile(nav, glyph, tip, lambda k=key: self.show(k), size=(32, 30), glyph_size=11)
+            t.pack(side="left", padx=(0, int(4 * u)))
             self.tiles[key] = t
-        tk.Frame(nav, bg=BORDER, width=1, height=int(18 * u)).pack(side="left", padx=(int(1 * u), int(6 * u)))
         self.tiles["settings"] = ui_min.IconTile(nav, "settings", "Configurações e Finder",
-                                                 lambda: self.show("settings"), size=(34, 30), glyph_size=12)
+                                                 lambda: self.show("settings"), size=(32, 30), glyph_size=11)
         self.tiles["settings"].pack(side="left")
 
         # as telas completas de antes: fazem o trabalho por baixo das mínimas
-        self.pages = {key: tk.Frame(root, bg=BG) for key in MINIMAL + FULL}
+        self.pages = {key: tk.Frame(root, bg=BG) for key in MINIMAL + HIDDEN}
         self.cut = App(root, parent=self.pages["cut_full"], host=self)
         self.download = Downloader(root, parent=self.pages["download_full"], host=self)
         self.effects = finder.Finder(root, parent=self.pages["finder_full"], host=self)
-        self.chapters = CapMarker(root, self.pages["chapters"], self)
+        self.chapters = CapMarker(root, self.pages["chapters_full"], self)
         self.ramp = Ramp(root, self.pages["ramp_full"], self)
-        self.gallery = Gallery(root, self.pages["gallery"], self)
+        self.gallery = Gallery(root, self.pages["gallery_full"], self)
         self.color = Color(root, self.pages["color_full"], self)
         self.effects._rebuild_items()   # presets da Galeria entram no buscador e nos atalhos
         # as mínimas
         self.screens = {"cut": MinCut(self.pages["cut"], self), "color": MinColor(self.pages["color"], self),
                         "ramp": MinRamp(self.pages["ramp"], self), "download": MinDownload(self.pages["download"], self),
+                        "gallery": MinGallery(self.pages["gallery"], self),
+                        "chapters": MinCapMarker(self.pages["chapters"], self),
                         "settings": MinSettings(self.pages["settings"], self)}
         root.update_idletasks()
         self.min_w = max([self.pages[k].winfo_reqwidth() for k in MINIMAL] +
                          [top.winfo_reqwidth() + int(32 * u), int(360 * u)])
         self.min_h = int(560 * u)
         root.minsize(self.min_w, self.min_h)
-        self.size = {"min": (self.min_w, max(self.min_h, int(660 * u))), "full": None}
+        root.geometry(f"{self.min_w}x{max(self.min_h, int(660 * u))}")
         self._migrate_startup()
         self._status_tick()
 
@@ -145,12 +147,12 @@ class Jrector:
             ("Abrir o Jrector", lambda: root.after(0, self.show_window)),
             None,
             ("Autocut", lambda: root.after(0, lambda: self.show_window("cut"))),
+            ("Color", lambda: root.after(0, lambda: self.show_window("color"))),
+            ("SpeedRamp", lambda: root.after(0, lambda: self.show_window("ramp"))),
             ("Downloader", lambda: root.after(0, lambda: self.show_window("download"))),
             ("Finder", lambda: root.after(0, lambda: self.show_window("effects"))),
-            ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
-            ("SpeedRamp", lambda: root.after(0, lambda: self.show_window("ramp"))),
             ("Galeria", lambda: root.after(0, lambda: self.show_window("gallery"))),
-            ("Color", lambda: root.after(0, lambda: self.show_window("color"))),
+            ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
             ("Buscar efeito  (" + self.effects.hotkey_combo["label"] + ")",
              lambda: root.after(0, self.effects.show_popup)),
             None,
@@ -214,41 +216,21 @@ class Jrector:
 
     def show(self, key):
         key = {"effects": "settings", "finder": "settings"}.get(key, key)   # a aba Finder de antes é a engrenagem
-        if key not in self.pages:
+        key = key.replace("_full", "")
+        if key not in self.screens:
             key = "cut"
         if key == self.current:
             return
         for page in self.pages.values():
             page.pack_forget()
-        lit = key if key in self.tiles else ("settings" if key in ("gallery", "chapters", "finder_full")
-                                             else key.replace("_full", ""))
         for k, tile in self.tiles.items():
-            tile.set_on(k == lit)
+            tile.set_on(k == key)
         self.pages[key].pack(fill="both", expand=True)
-        # a coluna estreita nas telas mínimas; as completas alargam a janela enquanto estão abertas
-        if self.current is None or (key in FULL) != (self.current in FULL):
-            self._resize_for(key)
         self.current = key
-        if key in MINIMAL:
-            self.state["tab"] = key
-            hook = getattr(self.screens[key], "on_show", None)
-            if hook:
-                hook()
-
-    def _resize_for(self, key):
-        r = self.root
-        if self.current is not None and r.winfo_width() > 1:   # guarda o tamanho que a pessoa deixou
-            self.size["full" if self.current in FULL else "min"] = (r.winfo_width(), r.winfo_height())
-        if key in FULL:
-            r.update_idletasks()
-            need = max(int(610 * settings.scale_factor()), self.pages[key].winfo_reqwidth() + 2)
-            w, h = self.size["full"] or (need, self.full_h)
-            r.minsize(need, self.min_h)
-            r.geometry(f"{max(w, need)}x{h}")
-        else:
-            r.minsize(self.min_w, self.min_h)
-            w, h = self.size["min"]
-            r.geometry(f"{w}x{h}")
+        self.state["tab"] = key
+        hook = getattr(self.screens[key], "on_show", None)
+        if hook:
+            hook()
 
     def _status_tick(self):
         """"Pr" verde quando o Autocut vê um editor; vermelho quando não."""
@@ -554,6 +536,11 @@ class SettingsDialog:
         self._segment(f, "IDIOMA", "lang", list(settings.LANGS))
         self._themes(f)
         self._segment(f, "TAMANHO DA INTERFACE", "scale", [(k, name) for k, name, _ in settings.SCALES])
+        start = tk.Frame(f, bg=BG)   # (antes ficava na aba Finder, que virou a engrenagem)
+        start.pack(fill="x", pady=(16, 0))
+        ui_min.Switch(start, app.effects.startup, command=app.effects._toggle_startup).pack(side="left")
+        tk.Label(start, text=tr("Iniciar o Jrector junto com o Windows"), bg=BG, fg=TEXT,
+                 font=(FONT, 10)).pack(side="left", padx=8)
 
         self.note = tk.Label(f, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=440)
         self.note.pack(fill="x", pady=(16, 0))

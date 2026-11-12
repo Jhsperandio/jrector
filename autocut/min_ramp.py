@@ -8,6 +8,11 @@ Só chama a tela completa (host.ramp, autocut/ramp.py), que continua montada por
     no Linear a força não muda nada;
   - "Aplicar no trecho" é host.ramp.apply(); a mensagem embaixo é o host.ramp.status (numa linha só).
 Se a curva mudar no editor completo, a tela reconhece o chip/força quando dá (senão nenhum chip fica aceso).
+
+Edição à mão: nas curvas Bezier de 2 pontos (todos os chips menos o Elástico) as duas alças aparecem na caixa e dá
+para arrastá-las (x preso em 0–1, y pode passar do topo/da base até a borda da caixa). Se a curva arrastada não for
+mais a de um chip, ela vira "sua curva": a força passa a 100% e, puxando para a esquerda, as alças vão em direção à
+reta (0% = Linear). Curvas com mais pontos (feitas no editor completo) e o Elástico não têm alças aqui.
 """
 import tkinter as tk
 from tkinter import font as tkfont
@@ -112,6 +117,8 @@ class MinRamp:
         self._seen = None          # curva do Ramp que a tela já mostra (to_dict)
         self._job = self._tick_job = None
         self._msg = ""
+        self.base = None           # alças da "sua curva" (força 100%)
+        self._drag = self._hover = self._preview = self._dframe = None
         p = ui_min.px
         S = ui_min.SURFACE
 
@@ -132,6 +139,11 @@ class MinRamp:
         self.graph = tk.Canvas(f, height=p(f, 170), bg=S, highlightthickness=0)
         self.graph.pack(fill="x", pady=(p(f, 10), 0))
         self.graph.bind("<Configure>", lambda e: self.draw())
+        self.graph.bind("<Motion>", self._g_motion)
+        self.graph.bind("<Leave>", lambda e: self._set_hover(None))
+        self.graph.bind("<ButtonPress-1>", self._g_press)
+        self.graph.bind("<B1-Motion>", self._g_drag)
+        self.graph.bind("<ButtonRelease-1>", self._g_release)
 
         # 3. chips
         chips = tk.Frame(f, bg=S)
@@ -165,21 +177,28 @@ class MinRamp:
         """reflete a curva e o trecho do Ramp (chamado ao abrir e a cada meio segundo enquanto aparece)"""
         ramp = self.host.ramp
         now = ramp.curve.to_dict()
-        if now != self._seen:
+        if now != self._seen and self._drag is None:
             self._seen = now
-            key, s = classify(ramp.curve)
-            self.key = key
-            if s is not None and abs(self.strength.get() - s) > 1e-6:
-                self._quiet = True
-                self.strength.set(round(s, 2))
-                self._quiet = False
-            for k, chip in self.chips.items():
-                chip.set_on(k == key)
+            self._adopt(ramp.curve)
             self.draw()
         self._segment()
         busy = not getattr(ramp.btn_apply, "enabled", True)
         if self.btn.enabled == busy:
             self.btn.set_enabled(not busy)
+
+    def _adopt(self, curve):
+        """acende o chip da curva (e a força), ou trata como "sua curva" quando foi feita à mão"""
+        key, s = classify(curve)
+        h = _handles(curve)
+        if key is None and h is not None:
+            key, s, self.base = "custom", 1.0, h
+        self.key = key
+        if s is not None and abs(self.strength.get() - s) > 1e-6:
+            self._quiet = True
+            self.strength.set(round(s, 2))
+            self._quiet = False
+        for k, chip in self.chips.items():
+            chip.set_on(k == key)
 
     def _segment(self):
         seg = getattr(self.host.ramp, "segment", None)   # {index, count, start, end} se o editor informar
@@ -238,10 +257,116 @@ class MinRamp:
         self._job = None
         if self.key is None:
             return
+        if self.key == "custom":
+            curve = curves.bezier(*_lerp(LINEAR, self.base, self.strength.get()))
+        else:
+            curve = make_curve(self.key, self.strength.get())
+        self._push(curve)
+
+    def _push(self, curve):
         ramp = self.host.ramp
-        ramp.load_curve(make_curve(self.key, self.strength.get()))
+        ramp.load_curve(curve)
         self._seen = ramp.curve.to_dict()
+        if self._drag is None:
+            self._preview = None
         self.draw()
+
+    # ---------- alças (edição à mão) ----------
+    def _cur_handles(self):
+        if self._preview is not None:
+            return self._preview[0]
+        return _handles(self.host.ramp.curve)
+
+    def _frame(self):
+        """escala da caixa: tempo 0–1 na horizontal; na vertical cabem a curva e as alças"""
+        if self._drag is not None and self._dframe:
+            return self._dframe   # parada enquanto arrasta, senão a alça foge do mouse
+        c, u = self.graph, self.u
+        w, h = c.winfo_width(), c.winfo_height()
+        ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
+        lo, hi = min(0.0, min(ys)), max(1.0, max(ys))
+        hd = self._cur_handles()
+        if hd:
+            lo, hi = min(lo, hd[1], hd[3]), max(hi, hd[1], hd[3])
+        mx, my = 22 * u, 24 * u
+        sx = lambda t: mx + t * (w - 2 * mx)
+        sy = lambda y: h - my - (y - lo) / (hi - lo) * (h - 2 * my)
+        ux = lambda x: (x - mx) / (w - 2 * mx)
+        uy = lambda y: lo + (h - my - y) / (h - 2 * my) * (hi - lo)
+        return sx, sy, ux, uy
+
+    def _hit(self, ex, ey):
+        hd = self._cur_handles()
+        if not hd:
+            return None
+        sx, sy, _, _ = self._frame()
+        best = None
+        for i, (x, y) in enumerate(((hd[0], hd[1]), (hd[2], hd[3]))):
+            d = (sx(x) - ex) ** 2 + (sy(y) - ey) ** 2
+            if d <= (11 * self.u) ** 2 and (best is None or d < best[0]):
+                best = (d, i)
+        return best[1] if best else None
+
+    def _set_hover(self, i):
+        if self._drag is not None:
+            return
+        if i != self._hover:
+            self._hover = i
+            self.graph.config(cursor="fleur" if i is not None else "")
+            self.draw()
+
+    def _g_motion(self, e):
+        self._set_hover(self._hit(e.x, e.y))
+
+    def _g_press(self, e):
+        i = self._hit(e.x, e.y)
+        if i is None:
+            return
+        self._dframe = self._frame()
+        sx, sy, _, _ = self._dframe
+        hd = self._cur_handles()
+        self._grab = (sx(hd[2 * i]) - e.x, sy(hd[2 * i + 1]) - e.y)   # pega a alça de onde clicou, sem pular
+        self._drag, self._hover, self._moved = i, i, False
+        self._preview = (hd, self.host.ramp.lut)
+        self.draw()
+
+    def _g_drag(self, e):
+        if self._drag is None:
+            return
+        _, _, ux, uy = self._dframe
+        r = 7 * self.u
+        ex, ey = e.x + self._grab[0], e.y + self._grab[1]
+        x = min(1.0, max(0.0, ux(ex)))
+        y = min(uy(r), max(uy(self.graph.winfo_height() - r), uy(ey)))   # dentro da caixa
+        hd = list(self._cur_handles())
+        hd[2 * self._drag], hd[2 * self._drag + 1] = round(x, 4), round(y, 4)
+        hd = tuple(hd)
+        self._moved = True
+        self._preview = (hd, curves.sample(curves.bezier(*hd), 150))
+        self.draw()
+        if self._job:
+            self.page.after_cancel(self._job)
+        self._job = self.page.after(60, lambda: self._drag_push(hd))   # o Ramp (e o ramp.json) a cada 60 ms
+
+    def _drag_push(self, hd):
+        self._job = None
+        self._push(curves.bezier(*hd))
+
+    def _g_release(self, e):
+        if self._drag is None:
+            return
+        if self._job:
+            self.page.after_cancel(self._job)
+            self._job = None
+        hd = self._preview[0] if self._preview is not None else None
+        moved = hd is not None and self._moved
+        self._drag = self._dframe = None
+        if moved:
+            self._push(curves.bezier(*hd))
+            self._adopt(self.host.ramp.curve)
+        self._preview = None
+        self._hover = -1
+        self._set_hover(self._hit(e.x, e.y))
 
     def draw(self):
         c = self.graph
@@ -251,11 +376,9 @@ class MinRamp:
             return
         u = self.u
         round_rect(c, 0, 0, w, h, 12 * u, fill=ui_min.BLOCK, outline=ui_min.BLOCK)
-        ys = self.host.ramp.lut
-        lo, hi = min(0.0, min(ys)), max(1.0, max(ys))
-        mx, my = 22 * u, 24 * u
-        sx = lambda t: mx + t * (w - 2 * mx)
-        sy = lambda y: h - my - (y - lo) / (hi - lo) * (h - 2 * my)
+        ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
+        sx, sy, _, _ = self._frame()
+        hd = self._cur_handles()
         c.create_line(sx(0), sy(0), sx(1), sy(0), fill=BORDER, width=max(1, int(u)))
         c.create_line(sx(0), sy(1), sx(1), sy(1), fill=BORDER, width=max(1, int(u)), dash=(4, 4))
         n = len(ys) - 1
@@ -264,9 +387,17 @@ class MinRamp:
         for i in list(range(0, n, step)) + [n]:
             pts += [sx(i / n), sy(ys[i])]
         c.create_line(*pts, fill=ACCENT, width=3 * u, capstyle="round", joinstyle="round")
+        if hd:
+            for i, (ax, ay) in enumerate(((0, 0), (1, 1))):
+                c.create_line(sx(ax), sy(ay), sx(hd[2 * i]), sy(hd[2 * i + 1]), fill=MUTED, width=max(1, int(u)))
         r = 5 * u
         for x, y in ((sx(0), sy(0)), (sx(1), sy(1))):
             c.create_oval(x - r, y - r, x + r, y + r, fill=ACCENT, outline=ACCENT)
+        if hd:
+            for i in range(2):
+                hx, hy = sx(hd[2 * i]), sy(hd[2 * i + 1])
+                r = (8 if i in (self._hover, self._drag) else 6) * u
+                c.create_oval(hx - r, hy - r, hx + r, hy + r, fill=ui_min.BLOCK, outline=ACCENT, width=2 * u)
 
     # ---------- aplicar ----------
     def apply(self):

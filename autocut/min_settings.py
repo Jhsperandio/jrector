@@ -1,18 +1,20 @@
-"""Jrector · engrenagem: o Finder como configuração (ligar, atalho da busca, teclas para presets) e o resto das
-configurações e ferramentas numa fileira de ícones.
+"""Jrector · engrenagem: o Finder como configuração (ligar, atalho da busca, teclas para presets), igual ao mockup.
 
 Quem faz o trabalho é o Finder de antes (host.effects), montado escondido: aqui só se chama os métodos dele. Para a
-tela acompanhar, _end_capture e _refresh_bindings dele também avisam esta tela.
+tela acompanhar, _end_capture e _refresh_bindings dele também avisam esta tela. Idioma/tema, pasta de dados,
+atualizações, Galeria, CapMarker e o Autocut completo ficam no menu do ícone perto do relógio (e no botão direito no
+nome "Jrector").
 """
 import tkinter as tk
 
 from . import finder, ui_min
-from .app import BG, FONT, MARGIN_FG, MUTED, TEXT, Toggle, tr
+from .app import BG, CUT_FG, FONT, MARGIN_FG, MAX_LINE, MUTED, TEXT, tr
 from .ui_min import BLOCK, Card, KeyCap, PillButton, glyph_label, px
 
-KIND_GLYPH = {"preset": "list", "lib": "gallery", "fcpreset": "list", "drx": "color", "fclook": "color",
-              "vtrans": "ramp", "atrans": "ramp", "dvtrans": "ramp", "dvatrans": "ramp", "fcvtrans": "ramp",
-              "fcatrans": "ramp", "audio": "music", "fcafx": "music"}
+KIND_GLYPH = {"preset": "", "lib": "", "fcpreset": "", "drx": "color", "fclook": "color",
+              "vtrans": "", "atrans": "", "dvtrans": "", "dvatrans": "", "fcvtrans": "",
+              "fcatrans": "", "audio": "music", "fcafx": "music"}
+WARN = (CUT_FG, MAX_LINE)   # cores dos avisos do Finder de antes (o resto, "Pronto…", não aparece aqui)
 
 
 class MinSettings:
@@ -43,52 +45,32 @@ class MinSettings:
         head = tk.Frame(body, bg=BG)
         head.pack(fill="x")
         glyph_label(head, "search", BG, fg=ui_min.ACCENT, size=13).pack(side="left")
-        tk.Label(head, text="Finder", bg=BG, fg=TEXT, font=(FONT, 12, "bold")).pack(side="left", padx=(8, 0))
+        tk.Label(head, text="Finder", bg=BG, fg=TEXT, font=(FONT, 12, "bold")).pack(side="left", padx=(10, 0))
         self.enabled = tk.BooleanVar(value=not f.cache["off"])
-        Toggle(head, self.enabled, BG, command=self._toggle).pack(side="right")
+        ui_min.Switch(head, self.enabled, command=self._toggle).pack(side="right")
 
         ui_min.caption(body, "Abrir a busca", BG).pack(fill="x", pady=(px(parent, 14), px(parent, 6)))
-        row = Card(body, BLOCK, radius=12, padx=10, pady=7)
+        row = Card(body, BLOCK, radius=12, padx=12, pady=8)
         row.pack(fill="x")
         glyph_label(row.inner, "keyboard", BLOCK, fg=TEXT, size=11).pack(side="left")
-        tk.Label(row.inner, text=tr("Atalho"), bg=BLOCK, fg=TEXT, font=(FONT, 10)).pack(side="left", padx=8)
+        tk.Label(row.inner, text=tr("Atalho"), bg=BLOCK, fg=TEXT, font=(FONT, 10)).pack(side="left", padx=10)
         self.key = KeyCap(row.inner, f.hotkey_combo["label"], self._capture_hotkey)
         self.key.pack(side="right")
         self.key_status = tk.Label(body, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
                                    wraplength=px(parent, 320))
-        self.key_status.pack(fill="x", pady=(px(parent, 4), 0))
 
-        ui_min.caption(body, "Teclas para presets", BG).pack(fill="x", pady=(px(parent, 10), px(parent, 6)))
+        self.keys_caption = ui_min.caption(body, "Teclas para presets", BG)
+        self.keys_caption.pack(fill="x", pady=(px(parent, 14), px(parent, 6)))
         self.list = tk.Frame(body, bg=BG)
         self.list.pack(fill="x")
-        PillButton(body, "Nova tecla", self._new, glyph="plus", height=36, size=10).pack(fill="x",
-                                                                                     pady=(px(parent, 4), 0))
+        PillButton(body, "Nova tecla", self._new, glyph="plus", height=38, size=10).pack(fill="x",
+                                                                                     pady=(px(parent, 2), 0))
         self.bind_status = tk.Label(body, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
                                     wraplength=px(parent, 320))
-        self.bind_status.pack(fill="x", pady=(px(parent, 6), 0))
-        tk.Label(body, text=tr("Clique numa tecla para gravar outra. As teclas só valem com o Premiere em foco."),
-                 bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
-                 wraplength=px(parent, 320)).pack(fill="x")
-
-        # o resto: uma fileira de ícones (o nome aparece passando o mouse)
-        more = tk.Frame(body, bg=BG)
-        more.pack(side="bottom", fill="x")
-        ui_min.caption(more, "Mais", BG).pack(fill="x", pady=(0, px(parent, 6)))
-        tiles = tk.Frame(more, bg=BG)
-        tiles.pack(fill="x")
-        from .jrector import DataDirDialog, SettingsDialog   # (circular: só quando a tela é montada)
-        for glyph, tip, cmd in (("language", "Idioma, tema e tamanho", lambda: SettingsDialog(host)),
-                                ("folder", "Pasta de dados", lambda: DataDirDialog(host)),
-                                ("refresh", "Procurar atualizações", lambda: host.check_updates(manual=True)),
-                                ("gallery", "Galeria de presets", lambda: host.show("gallery")),
-                                ("flag", "CapMarker", lambda: host.show("chapters")),
-                                ("tune", "Autocut completo (dB, margens, crossfade)", lambda: host.show("cut_full"))):
-            ui_min.IconTile(tiles, glyph, tip, cmd, size=(40, 36)).pack(side="left", padx=(0, px(parent, 6)))
-        start = tk.Frame(more, bg=BG)
-        start.pack(fill="x", pady=(px(parent, 12), 0))
-        Toggle(start, f.startup, BG, command=f._toggle_startup).pack(side="left")
-        tk.Label(start, text=tr("Iniciar o Jrector junto com o Windows"), bg=BG, fg=TEXT,
-                 font=(FONT, 10)).pack(side="left", padx=6)
+        self.note = tk.Label(body, text=tr("Clique numa tecla para gravar outra. As teclas só valem com o "
+                                           "Premiere em foco."), bg=BG, fg=MUTED, font=(FONT, 9), anchor="w",
+                             justify="left", wraplength=px(parent, 320))
+        self.note.pack(fill="x", pady=(px(parent, 10), 0))
 
         self._paint_bindings()
         self._job = None
@@ -107,8 +89,16 @@ class MinSettings:
         self.f.cache["off"] = not on
         finder.save_cache(self.f.cache)
         self._apply_enabled(on)
-        self.key_status.config(text="" if on else tr("Finder desligado: o atalho e as teclas não fazem nada."),
-                               fg=MUTED)
+        self._key_note("" if on else tr("Finder desligado: o atalho e as teclas não fazem nada."), MUTED)
+
+    def _key_note(self, text, fg=MUTED):
+        """aviso embaixo do atalho: só aparece quando há o que dizer (em uso por outro programa, gravando…)"""
+        if text:
+            self.key_status.config(text=text, fg=fg)
+            if not self.key_status.winfo_ismapped():
+                self.key_status.pack(fill="x", pady=(px(self.page, 6), 0), before=self.keys_caption)
+        else:
+            self.key_status.pack_forget()
 
     # ---------- atalho da busca ----------
     def _capture_hotkey(self):
@@ -120,7 +110,12 @@ class MinSettings:
 
     # ---------- teclas ----------
     def _say(self, text, fg=MUTED):
-        self.bind_status.config(text=text, fg=fg)
+        if text:
+            self.bind_status.config(text=text, fg=fg)
+            if not self.bind_status.winfo_ismapped():
+                self.bind_status.pack(fill="x", pady=(px(self.page, 8), 0), before=self.note)
+        else:
+            self.bind_status.pack_forget()
 
     def _new(self):
         self.f.new_binding(status=self._say)
@@ -149,18 +144,22 @@ class MinSettings:
         binds = sorted(self.f.cache["bindings"], key=lambda x: x["name"].lower())
         if not binds:
             tk.Label(self.list, text=tr("Nenhuma tecla ainda. Ex.: F3 → Desfoque gaussiano."), bg=BG, fg=MUTED,
-                     font=(FONT, 9), anchor="w").pack(fill="x", pady=(0, 4))
+                     font=(FONT, 9), anchor="w").pack(fill="x", pady=(0, 6))
             return
         for b in binds:
-            card = Card(self.list, BLOCK, radius=12, padx=10, pady=6)
+            card = Card(self.list, BLOCK, radius=12, padx=12, pady=7)
             card.pack(fill="x", pady=(0, px(self.page, 6)))
             row = card.inner
             glyph_label(row, KIND_GLYPH.get(b.get("kind"), "tune"), BLOCK, size=11).pack(side="left")
-            ui_min.RoundIcon(row, "close", "Remover", lambda b=b: self.f.remove_binding(b), size=24,
-                             glyph_size=8).pack(side="right")
-            KeyCap(row, b["label"], lambda b=b: self._rerecord(b)).pack(side="right", padx=(0, 6))
+            x = glyph_label(row, "close", BLOCK, fg=MUTED, size=9, tip="Remover")
+            x.config(cursor="hand2")
+            x.bind("<Enter>", lambda e, w=x: w.config(fg=TEXT))
+            x.bind("<Leave>", lambda e, w=x: w.config(fg=MUTED))
+            x.bind("<ButtonRelease-1>", lambda e, b=b: self.f.remove_binding(b))
+            x.pack(side="right", padx=(px(self.page, 8), 0))
+            KeyCap(row, b["label"], lambda b=b: self._rerecord(b)).pack(side="right")
             name = tk.Label(row, text=b["name"], bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w", width=1)
-            name.pack(side="left", fill="x", expand=True, padx=8)
+            name.pack(side="left", fill="x", expand=True, padx=10)
             name.bind("<Configure>", lambda e, w=name, t=b["name"]: _ellipsize(w, t, e.width))
 
     def on_show(self):
@@ -169,14 +168,15 @@ class MinSettings:
         self._tick()
 
     def _tick(self):
-        """o aviso do atalho (em uso por outro programa, pronto…) vem do Finder de antes"""
+        """os avisos do atalho (em uso por outro programa…) vêm do Finder de antes; "Pronto…" não aparece"""
         if self._job:
             self.root.after_cancel(self._job)
             self._job = None
         if self.host.current != "settings":
             return
         if self.enabled.get():
-            self.key_status.config(text=self.f.key_status.cget("text"), fg=self.f.key_status.cget("fg"))
+            fg = self.f.key_status.cget("fg")
+            self._key_note(self.f.key_status.cget("text") if fg in WARN else "", fg)
         self._job = self.root.after(500, self._tick)
 
 

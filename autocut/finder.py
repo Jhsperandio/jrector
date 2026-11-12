@@ -8,11 +8,12 @@ import time
 import tkinter as tk
 import unicodedata
 from ctypes import wintypes
+from tkinter import font as tkfont
 from tkinter import messagebox
 
 from . import keybinds, link, paths, presets
 from .app import (G, ON_FG, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED,
-                  PANEL, TEXT, RoundFrame, Toggle, make_button)
+                  MONO, PANEL, TEXT, RoundFrame, Toggle, make_button, round_rect)
 
 CACHE_FILE = os.path.join(paths.DATA_DIR, "finder.json")
 STARTUP_LNK = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup",
@@ -20,15 +21,22 @@ STARTUP_LNK = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\St
 OLD_STARTUP_LNK = STARTUP_LNK.replace("Jrector.lnk", "AutoCut Finder.lnk")
 KEY_COLOR = "#010203"   # cor "transparente" da janela do buscador (deixa os cantos arredondados de verdade)
 # tamanhos do buscador (escolhidos nas configurações): escala de fontes/linhas, largura e linhas visíveis
-SIZES = {"small": ("Pequeno", 0.85, 460, 7), "medium": ("Médio", 1.0, 560, 9), "large": ("Grande", 1.2, 680, 11)}
-SCALE, ROW_H, HEAD_H, VISIBLE_ROWS, WIDTH, LIST_W = 1.0, 40, 26, 9, 560, 548
+SIZES = {"small": ("Pequeno", 0.9, 320, 7), "medium": ("Médio", 1.0, 380, 9), "large": ("Grande", 1.2, 460, 11)}
+SCALE, ROW_H, HEAD_H, VISIBLE_ROWS, WIDTH, LIST_W = 1.0, 36, 26, 9, 380, 356
+# visual do buscador (o do mockup): cartão arredondado, lupa, linhas com ícone, a escolhida em azul
+POP_BG, POP_LINE, POP_SEP = G("#151515"), G("#3a3a3a"), G("#262626")
+KIND_ICON = {"video": "\uE9E9", "audio": "\uE8D6", "vtrans": "\uE8AB", "atrans": "\uE8AB", "preset": "\uE8EC",
+             "lib": "\uF0E2", "dvfx": "\uE9E9", "dvtrans": "\uE8AB", "dvatrans": "\uE8AB", "drx": "\uE790",
+             "dvsave": "\uE74E", "fcfx": "\uE9E9", "fcafx": "\uE8D6", "fcvtrans": "\uE8AB", "fcatrans": "\uE8AB",
+             "fcpreset": "\uE8EC", "fclook": "\uE790"}
+ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
 
 
 def set_size(name):
     global SCALE, ROW_H, HEAD_H, VISIBLE_ROWS, WIDTH, LIST_W
     _, SCALE, WIDTH, VISIBLE_ROWS = SIZES.get(name, SIZES["medium"])
-    ROW_H, HEAD_H = round(40 * SCALE), round(26 * SCALE)
-    LIST_W = WIDTH - 12   # a lista fica dentro da borda arredondada
+    ROW_H, HEAD_H = round(36 * SCALE), round(26 * SCALE)
+    LIST_W = WIDTH - 24   # a lista fica dentro da borda arredondada
 
 
 def fs(size):
@@ -766,24 +774,24 @@ class Finder:
         pop.configure(bg=KEY_COLOR)
         pop.attributes("-transparentcolor", KEY_COLOR)
         self.pop = pop
-        frame = RoundFrame(pop, G("#101010"), radius=16, padx=6, pady=6, outline=G("#333333"))
+        families = set(tkfont.families(pop))
+        self.icon_family = next((f for f in ICON_FONTS if f in families), FONT)
+        frame = RoundFrame(pop, POP_BG, radius=16, padx=12, pady=10, outline=POP_LINE)
         frame.pack(fill="both", expand=True)
         self.pop_frame = frame
         frame.config(width=WIDTH)        # largura fixa; a altura acompanha os resultados
         f = frame.inner
         self.query = tk.StringVar()
-        top = tk.Frame(f, bg=G("#101010"))
-        top.pack(fill="x", padx=18, pady=(12, 8))
-        self.entry = tk.Entry(top, textvariable=self.query, bg=G("#101010"), fg=TEXT, insertbackground=TEXT,
-                              relief="flat", font=(FONT, fs(22)), highlightthickness=0)
-        self.entry.pack(fill="x")
-        tk.Frame(f, bg=G("#262626"), height=1).pack(fill="x")
-        self.list = tk.Canvas(f, bg=G("#101010"), highlightthickness=0, width=LIST_W,
+        top = tk.Frame(f, bg=POP_BG)
+        top.pack(fill="x", padx=8, pady=(4, 10))
+        tk.Label(top, text="\uE721", bg=POP_BG, fg=MUTED, font=(self.icon_family, fs(12))).pack(side="left")
+        self.entry = tk.Entry(top, textvariable=self.query, bg=POP_BG, fg=TEXT, insertbackground=ACCENT,
+                              relief="flat", font=(FONT, fs(12)), highlightthickness=0)
+        self.entry.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        tk.Frame(f, bg=POP_SEP, height=1).pack(fill="x")
+        self.list = tk.Canvas(f, bg=POP_BG, highlightthickness=0, width=LIST_W,
                               height=ROW_H * VISIBLE_ROWS)
-        self.list.pack(fill="both")
-        self.hint = tk.Label(f, text="↑ ↓ escolher · Enter aplicar · Esc fechar", bg=G("#101010"), fg=G("#5a5a5a"),
-                             font=(FONT, fs(8)), anchor="e")
-        self.hint.pack(fill="x", padx=14, pady=(2, 8))
+        self.list.pack(fill="both", pady=(6, 0))
         self.query.trace_add("write", lambda *_: self._search())
         for key, fn in (("<Escape>", lambda e: self.hide_popup()), ("<Return>", lambda e: self.apply_selected()),
                         ("<Down>", lambda e: self._move(1)), ("<Up>", lambda e: self._move(-1)),
@@ -849,7 +857,6 @@ class Finder:
         rows = []
         ordered = sorted((k for k in groups if groups[k]), key=lambda k: -max(s for s, _ in groups[k]))
         for kind in ordered:
-            rows.append(("head", dict(SECTIONS)[kind]))
             for _, item in sorted(groups[kind], key=lambda x: -x[0])[:12]:
                 rows.append(("item", item))
         self.rows = rows
@@ -879,7 +886,7 @@ class Finder:
             msg = ("Digite o nome de um efeito, transição ou preset" if not self.query.get().strip()
                    else "Nada encontrado")
             c.config(height=ROW_H)
-            c.create_text(18, ROW_H / 2, text=msg, anchor="w", fill=G("#6a6a6a"), font=(FONT, fs(11)))
+            c.create_text(12, ROW_H / 2, text=msg, anchor="w", fill=G("#6a6a6a"), font=(FONT, fs(10)))
             return
         if self.sel < len(layout):   # mantém a linha escolhida visível
             y, h = layout[self.sel]
@@ -887,28 +894,40 @@ class Finder:
                 self.scroll = y if self.sel == 0 or self.rows[self.sel - 1][0] != "head" else layout[self.sel - 1][0]
             elif y + h > self.scroll + view_h:
                 self.scroll = y + h - view_h
+        keys = {b["key"]: b["label"] for b in self.cache["bindings"]}
+        tags = {"video": "efeito", "audio": "efeito", "vtrans": "transição", "atrans": "transição",
+                "preset": "preset", "lib": "galeria", **DV_TAGS, **FC_TAGS}
         for i, (r, (y, h)) in enumerate(zip(self.rows, layout)):
             y -= self.scroll
-            if y + h < 0 or y > view_h:
+            if y + h < 0 or y > view_h or r[0] == "head":
                 continue
-            if r[0] == "head":
-                c.create_rectangle(0, y, LIST_W, y + h, fill=G("#181818"), width=0)
-                c.create_text(18, y + h / 2, text=r[1], anchor="w", fill=G("#7c7c7c"), font=(FONT, fs(8), "bold"))
-                continue
-            item = r[1]
-            if i == self.sel:
-                c.create_rectangle(0, y, LIST_W, y + h, fill=G("#2a2a2a"), width=0)
-                c.create_rectangle(0, y, 3, y + h, fill=ACCENT, width=0)
-            color = ON_FG if i == self.sel else G("#d4d4d4")
-            if item["sub"]:
-                c.create_text(18, y + h * 0.33, text=item["name"], anchor="w", fill=color, font=(FONT, fs(12)))
-                c.create_text(18, y + h * 0.73, text=item["sub"][:int(80 * WIDTH / 560)], anchor="w",
-                              fill=G("#7a7a7a"), font=(FONT, fs(8)))
+            item, on = r[1], i == self.sel
+            if on:
+                round_rect(c, 0, y + 1, LIST_W, y + h - 1, 9, fill=ACCENT, outline=ACCENT)
+            fg = "#ffffff" if on else TEXT
+            c.create_text(16, y + h / 2, text=KIND_ICON.get(item["kind"], "\uE9E9"), fill=fg if on else MUTED,
+                          font=(self.icon_family, fs(10)))
+            key = keys.get(item["key"])
+            right = LIST_W - 10
+            if key:   # a tecla do preset, como no mockup
+                kf = tkfont.Font(root=c, font=(MONO, fs(9), "bold"))
+                kw = kf.measure(key) + 18
+                round_rect(c, right - kw, y + h / 2 - 11, right, y + h / 2 + 11, 8, fill="" if on else POP_BG,
+                           outline="#ffffff" if on else G("#6a6a6a"))
+                c.create_text(right - kw / 2, y + h / 2, text=key, fill=fg, font=(MONO, fs(9), "bold"))
+                right -= kw + 10
             else:
-                c.create_text(18, y + h / 2, text=item["name"], anchor="w", fill=color, font=(FONT, fs(13)))
-            tag = {"video": "vídeo", "audio": "áudio", "vtrans": "transição", "atrans": "transição",
-                   "preset": "preset", "lib": "galeria", **DV_TAGS, **FC_TAGS}[item["kind"]]
-            c.create_text(LIST_W - 16, y + h / 2, text=tag, anchor="e", fill=G("#5a5a5a"), font=(FONT, fs(8)))
+                tag = tags.get(item["kind"], "")
+                c.create_text(right, y + h / 2, text=tag, anchor="e", fill=fg if on else G("#7a7a7a"),
+                              font=(FONT, fs(8)))
+                right -= tkfont.Font(root=c, font=(FONT, fs(8))).measure(tag) + 12
+            name, nf = item["name"], tkfont.Font(root=c, font=(FONT, fs(11)))
+            room = right - 38
+            if nf.measure(name) > room:
+                while name and nf.measure(name + "…") > room:
+                    name = name[:-1]
+                name += "…"
+            c.create_text(38, y + h / 2, text=name, anchor="w", fill=fg, font=(FONT, fs(11)))
 
     def _move(self, step):
         if not self.rows:
