@@ -5,7 +5,12 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 ## [Não lançado]
 
 ### Mudado
-- **Barra de cima só com ícones.** Autocut, Color, SpeedRamp e Downloader viram quadrados com ícone (o nome aparece passando o mouse); a tela aberta fica azul. A engrenagem, à direita, junta o Finder (atalho do buscador e teclas de efeito/preset), idioma/tema/tamanho, pasta de dados, atualizações, Galeria e CapMarker. A janela abre com a largura que as telas pedem (610 px) em vez de 720.
+- **Visual minimalista numa coluna de 360 px.** A barra de cima tem só ícones (Autocut, Color, SpeedRamp, Downloader e a engrenagem; o nome aparece passando o mouse) e um "Pr" verde ou vermelho com a conexão. Cada tela tem um só botão azul, embaixo:
+  - **Autocut:** o arquivo, a onda com os cortes em vermelho, um controle de intensidade (Leve → Forte, os cinco ritmos de antes), Repetições e Erros de fala, Original/Final/Removido e "Aplicar no Premiere".
+  - **Color:** os clipes do DaVinci em miniaturas, a comparação com a cor × o Premiere agora (arraste a linha), "Copiar cor" e um botão redondo para só exportar o LUT.
+  - **SpeedRamp:** a curva grande, cinco curvas em ícones (linear, entrada, suave, saída, elástico), a força e "Aplicar no trecho".
+  - **Downloader:** o link, o cartão do vídeo, Vídeo / Só áudio / Trecho, o progresso e "Baixar para o Premiere".
+  - **Engrenagem:** o Finder como configuração (ligar, atalho da busca, teclas para presets) e uma fileira com idioma/tema/tamanho, pasta de dados, atualizações, Galeria, CapMarker e o Autocut completo (dB, margens, crossfade). Essas telas completas alargam a janela só enquanto estão abertas.
 
 ## [3.11.0] - 2026-11-02
 

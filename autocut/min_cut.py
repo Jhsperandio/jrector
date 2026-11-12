@@ -1,0 +1,489 @@
+"""Jrector · Autocut na coluna estreita: arquivo, onda com os cortes, intensidade, dois interruptores, números e o
+botão de aplicar no editor.
+
+Quem faz o trabalho é o Autocut completo de antes (host.cut, o App), montado escondido: aqui só se lê o estado dele
+e se chamam os métodos dele. Enquanto a tela está aberta, um relógio de ~400 ms acompanha o App (análise, cortes,
+conexão com o editor) e só redesenha o que mudou.
+"""
+import bisect
+import os
+import tkinter as tk
+from tkinter import font as tkfont
+
+from . import player, repeats, ui_min
+from .app import (ACCENT, BG, DND_FILES, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, G, _mix,
+                  fmt_time, round_rect, tr)
+from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, glyph_label, icon_slider, px, switch_row
+
+LEVELS = ("Calmo", "Medido", "Ritmado", "Enérgico", "Agitado")   # do mais leve ao mais forte
+KEPT = G("#888780")                  # barras do que fica
+CUT_BAND = _mix(BLOCK, CUT, 0.16)    # faixa vermelha translúcida atrás do que sai
+DB_LO = -60.0                        # piso da onda (abaixo disso a barra fica mínima)
+PREV, NEXT = "", ""      # setas da fonte de ícones
+TICK_MS = 400
+
+
+class MinCut:
+    def __init__(self, parent, host):
+        self.host, self.app, self.root, self.page = host, host.cut, host.root, parent
+        self.u = ui_min.unit(parent)
+        self._job = None
+        self._wave_sig = None        # o que a onda mostra agora (para não redesenhar à toa)
+        self._peaks_cache = None
+        self._sync_level = False
+        self._dropping = False
+        self._drop_job = None
+        self._msg = ""               # aviso curto acima do botão (vazio = nenhum)
+        self._was_busy = False
+        self._was_analyzing = False
+        self._name_sig = None
+
+        pad = px(parent, 16)
+        body = tk.Frame(parent, bg=BG)
+        body.pack(fill="both", expand=True, padx=pad, pady=(px(parent, 4), pad))
+        self.body = body
+
+        # 1. arquivo · duração … ouvir
+        head = tk.Frame(body, bg=BG)
+        head.pack(fill="x")
+        glyph_label(head, "movie", BG, fg=TEXT, size=12).pack(side="left")
+        self.play = RoundIcon(head, "play", "Ouvir resultado", self._toggle_play)
+        self.play.pack(side="right")
+        self.nav = tk.Frame(head, bg=BG)       # ◂ 1/3 ▸ só com mais de um arquivo
+        self.btn_prev = RoundIcon(self.nav, PREV, "Arquivo anterior", lambda: self._step_file(-1), size=24,
+                                  glyph_size=8)
+        self.btn_prev.pack(side="left")
+        self.nav_label = tk.Label(self.nav, text="", bg=BG, fg=MUTED, font=(FONT, 9))
+        self.nav_label.pack(side="left", padx=px(parent, 4))
+        self.btn_next = RoundIcon(self.nav, NEXT, "Próximo arquivo", lambda: self._step_file(1), size=24,
+                                  glyph_size=8)
+        self.btn_next.pack(side="left")
+        self.name = tk.Label(head, text="", bg=BG, fg=TEXT, font=(FONT, 10), anchor="w")
+        self.name.pack(side="left", padx=(px(parent, 8), 0))
+        self.dur = tk.Label(head, text="", bg=BG, fg=MUTED, font=(FONT, 10), anchor="w")
+        self.dur.pack(side="left")
+        self.head = head
+        head.bind("<Configure>", lambda e: self._paint_name(force=True))
+
+        # 2. onda com os cortes
+        self.wave = tk.Canvas(body, height=px(parent, 90), width=1, bg=BG, highlightthickness=0)
+        self.wave.pack(fill="x", pady=(px(parent, 12), 0))
+        self.wave.bind("<Configure>", lambda e: self._paint_wave(force=True))
+        self.wave.bind("<ButtonRelease-1>", self._wave_click)
+
+        # 3. intensidade (os cinco ritmos do Autocut, do mais leve ao mais forte)
+        self.level = tk.DoubleVar(value=self._current_level())
+        self.level.trace_add("write", lambda *_: self._level_changed())
+        icon_slider(body, self.level, 0, len(LEVELS) - 1, 1, "light", "strong", BG, left_tip="Leve",
+                    right_tip="Forte").pack(fill="x", pady=(px(parent, 18), 0))
+
+        # 4. repetições e erros de fala (as mesmas variáveis do Autocut: os dois lados ficam iguais)
+        sw = tk.Frame(body, bg=BG)
+        sw.pack(fill="x", pady=(px(parent, 16), 0))
+        sw.columnconfigure(0, weight=1, uniform="sw")
+        sw.columnconfigure(1, weight=1, uniform="sw")
+        switch_row(sw, self.app.rep_on, "repeat", "Repetições", BG,
+                   command=lambda: self._switched(self.app.rep_on)).grid(row=0, column=0, sticky="w")
+        switch_row(sw, self.app.fail_on, "speech", "Erros de fala", BG,
+                   command=lambda: self._switched(self.app.fail_on)).grid(row=0, column=1, sticky="w")
+
+        # 5. números
+        nums = tk.Frame(body, bg=BG)
+        nums.pack(fill="x", pady=(px(parent, 18), 0))
+        gap = px(parent, 8)
+        self.metrics = {}
+        for col, title in enumerate(("Original", "Final", "Removido")):
+            nums.columnconfigure(col, weight=1, uniform="m")
+            card, value, pct = self._metric(nums, title)
+            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else gap // 2, 0 if col == 2 else gap // 2))
+            self.metrics[title] = (value, pct)
+
+        # 6. aplicar no editor (embaixo), com o aviso curto logo acima
+        self.btn = PillButton(body, "Aplicar no Premiere", self._apply, glyph="cut", primary=True)
+        self.btn.pack(side="bottom", fill="x")
+        self.note = tk.Label(body, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                             wraplength=px(parent, 320))
+        self.note.pack(side="bottom", fill="x", pady=(0, px(parent, 8)))
+
+        self._setup_drop()
+        self._sync()
+
+    # ---------- montagem ----------
+    def _metric(self, parent, title):
+        """Número de resumo (como ui_min.Metric) com a porcentagem pequena ao lado do rótulo."""
+        card = Card(parent, BLOCK, radius=12, padx=12, pady=9)
+        top = tk.Frame(card.inner, bg=BLOCK)
+        top.pack(fill="x")
+        tk.Label(top, text=tr(title), bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="w").pack(side="left")
+        pct = tk.Label(top, text="", bg=BLOCK, fg=CUT if title == "Removido" else MUTED, font=(FONT, 8))
+        pct.pack(side="right")
+        value = tk.Label(card.inner, text="—", bg=BLOCK, fg=TEXT, font=(FONT, 15, "bold"), anchor="w")
+        value.pack(fill="x")
+        return card, value, pct
+
+    def _setup_drop(self):
+        if DND_FILES is None or not getattr(self.root, "dnd_ok", False):
+            return
+
+        def register(widget):
+            try:
+                widget.drop_target_register(DND_FILES)
+                widget.dnd_bind("<<DropEnter>>", self._drag_enter)
+                widget.dnd_bind("<<DropPosition>>", self._drag_enter)
+                widget.dnd_bind("<<DropLeave>>", self._drag_leave)
+                widget.dnd_bind("<<Drop>>", self._drop)
+            except (tk.TclError, AttributeError):
+                pass
+            for child in widget.winfo_children():
+                register(child)
+
+        register(self.page)
+
+    # ---------- estado do Autocut ----------
+    def _entry(self):
+        a = self.app
+        return a.files[a.current] if 0 <= a.current < len(a.files) else None
+
+    def _ready(self):
+        return self._entry() is not None and self.app.levels is not None and self.app.info is not None
+
+    def _current_level(self):
+        """ritmo atual do Autocut como posição do slider (o mais próximo, se os tempos foram mexidos à mão)"""
+        try:
+            cur = [int(float(self.app.ms[k].get().replace(",", "."))) for k in TIME_FIELDS]
+        except ValueError:
+            return 2
+        for i, name in enumerate(LEVELS):
+            if list(PRESETS[name]) == cur:
+                return i
+        return min(range(len(LEVELS)), key=lambda i: abs(PRESETS[LEVELS[i]][0] - cur[0]))
+
+    def _level_changed(self):
+        if self._sync_level:
+            return
+        try:
+            i = int(round(float(self.level.get())))
+        except (tk.TclError, ValueError):
+            return
+        i = max(0, min(len(LEVELS) - 1, i))
+        if i != self._current_level() or not self._preset_exact():
+            self.app.apply_preset(LEVELS[i])   # muda os tempos: o Autocut recalcula os cortes sozinho
+
+    def _preset_exact(self):
+        cur = tuple(self.app.ms[k].get().strip() for k in TIME_FIELDS)
+        return any(cur == tuple(str(v) for v in PRESETS[n]) for n in LEVELS)
+
+    def _switched(self, var):
+        self.app.schedule_update()
+        # repetições e erros de fala saem da transcrição: ligar sem ela ainda feita já transcreve
+        if var.get():
+            self._transcribe_if_needed()
+
+    def _transcribe_if_needed(self, only_if_model_ready=False):
+        a, entry = self.app, self._entry()
+        if not entry or not entry.get("info") or entry.get("words") is not None or a._transcribing:
+            return
+        if not (a.rep_on.get() or a.fail_on.get()):
+            return
+        if only_if_model_ready and not repeats.model_ready(a.rep_quality.get()):
+            return
+        a.transcribe_all()
+
+    def _editor(self):
+        state = self.app.link_state
+        if state:
+            return EDITOR_NAMES.get(state.get("app"), "Premiere")
+        return EDITOR_NAMES.get(getattr(self.app, "link_pref", "premiere"), "Premiere")
+
+    # ---------- ações ----------
+    def _toggle_play(self):
+        a = self.app
+        if a._play:
+            a.stop_playback()
+        elif self._ready() and player.Player.available() and a.btn_play.enabled:
+            if a.play_mode.get() == "original":   # aqui "ouvir" é sempre o resultado, com os cortes
+                a.set_play_mode("xfade")
+            a.start_playback(0.0)
+        self._paint_play()
+
+    def _step_file(self, d):
+        a = self.app
+        if 0 <= a.current + d < len(a.files):
+            a.select_file(a.current + d)
+            self._sync()
+
+    def _wave_click(self, _):
+        if not self.app.files:
+            self.app.open_file()
+            self._sync()
+
+    def _apply(self):
+        a = self.app
+        name = self._editor()
+        if a._link_busy:
+            return
+        state = a.link_state
+        if not state:
+            self._say(tr("Abra o ") + name + tr(" com a extensão Jrector Link") if name == "Premiere" else
+                      tr("Abra o ") + name + tr(" para aplicar os cortes"))
+            return
+        if not state.get("timeline"):
+            self._say(tr("Abra uma sequência no ") + name)
+            return
+        clips = list(a._link_files)
+        if not clips:
+            self._say(tr("A sequência aberta não tem clipes para cortar"))
+            return
+        by_path = {os.path.normcase(os.path.abspath(e["path"])): e for e in a.files}
+        entries = [by_path.get(os.path.normcase(os.path.abspath(c["path"]))) for c in clips]
+        if any(e is None or e["levels"] is None for e in entries):
+            missing = [c["path"] for c, e in zip(clips, entries) if e is None]
+            if missing:
+                a._add_paths(missing)
+            self._say(tr("Analisando os arquivos da timeline… aplique de novo quando terminar"))
+            self._sync()
+            return
+        self._say("")
+        a.apply_to_editor()
+        self._sync()
+
+    def _say(self, text):
+        self._msg = text
+        self._paint_note()
+
+    # ---------- arrastar e soltar ----------
+    def _drag_enter(self, event):
+        if self._drop_job:
+            self.root.after_cancel(self._drop_job)
+            self._drop_job = None
+        if not self._dropping:
+            self._dropping = True
+            self._paint_wave(force=True)
+        return event.action
+
+    def _drag_leave(self, event):
+        if self._drop_job:
+            self.root.after_cancel(self._drop_job)
+        self._drop_job = self.root.after(120, self._drop_end)
+        return event.action
+
+    def _drop_end(self):
+        self._drop_job = None
+        self._dropping = False
+        self._paint_wave(force=True)
+
+    def _drop(self, event):
+        self._drop_end()
+        action = self.app._on_drop(event)   # mesma regra do Autocut (pastas, roteiro .txt/.docx, mídia)
+        self._sync()
+        return action
+
+    # ---------- acompanhar o Autocut ----------
+    def on_show(self):
+        self._sync()
+        if self._job is None:
+            self._job = self.root.after(TICK_MS, self._tick)
+
+    def _tick(self):
+        self._job = None
+        if not self.page.winfo_ismapped():
+            return   # tela fechada: para de acompanhar até abrir de novo (on_show)
+        self._sync()
+        self._job = self.root.after(TICK_MS, self._tick)
+
+    def _sync(self):
+        a = self.app
+        if not self._dropping and abs(float(self.level.get()) - self._current_level()) > 1e-6 and \
+                not str(self.wave.focus_get() or "").endswith("slider"):
+            self._sync_level = True
+            self.level.set(self._current_level())
+            self._sync_level = False
+        analyzing = bool(a._worker)
+        if self._was_analyzing and not analyzing:
+            self._transcribe_if_needed(only_if_model_ready=True)
+        self._was_analyzing = analyzing
+        if self._was_busy and not a._link_busy:
+            self._msg = a.status.get()   # resultado do "aplicar" (Pronto: N cortes…)
+        self._was_busy = a._link_busy
+        self._paint_name()
+        self._paint_play()
+        self._paint_wave()
+        self._paint_metrics()
+        self._paint_button()
+        self._paint_note()
+
+    def _paint_name(self, force=False):
+        a, entry = self.app, self._entry()
+        n = len(a.files)
+        dur = a.info.duration if self._ready() else (entry["info"].duration if entry and entry.get("info") else None)
+        sig = (entry["path"] if entry else None, dur, n, a.current, self.head.winfo_width())
+        if sig == self._name_sig and not force:
+            return
+        self._name_sig = sig
+        if n > 1:
+            self.nav_label.config(text=f"{a.current + 1}/{n}")
+            self.btn_prev.set_enabled(a.current > 0)
+            self.btn_next.set_enabled(a.current < n - 1)
+            if not self.nav.winfo_ismapped():
+                self.nav.pack(side="right", padx=(0, px(self.page, 8)), before=self.play)
+        elif self.nav.winfo_manager():
+            self.nav.pack_forget()
+        dur_text = f" · {fmt_time(dur, decimals=False)}" if dur else ""
+        self.dur.config(text=dur_text)
+        name = os.path.basename(entry["path"]) if entry else tr("Nenhum arquivo")
+        self.name.config(fg=TEXT if entry else MUTED)
+        # cabe na linha: corta o nome com … (a duração e os botões ficam inteiros)
+        f = tkfont.Font(root=self.page, font=(FONT, 10))
+        room = self.head.winfo_width() - self.play.winfo_reqwidth() - px(self.page, 36) - \
+            f.measure(dur_text) - (self.nav.winfo_reqwidth() + px(self.page, 8) if n > 1 else 0)
+        if room > 20 and f.measure(name) > room:
+            while name and f.measure(name + "…") > room:
+                name = name[:-1]
+            name += "…"
+        self.name.config(text=name)
+
+    def _paint_play(self):
+        a = self.app
+        if a._play:
+            self.play.set_glyph("pause", "Parar")
+        else:
+            self.play.set_glyph("play", "Ouvir resultado")
+        can = bool(a._play) or (self._ready() and player.Player.available() and a.btn_play.enabled)
+        if can != self.play.enabled:
+            self.play.set_enabled(can)
+
+    def _paint_metrics(self):
+        a = self.app
+        if not self._ready():
+            for value, pct in self.metrics.values():
+                value.config(text="—")
+                pct.config(text="")
+            return
+        total = a.info.duration
+        removed = sum(e - s for s, e in a.cuts)
+        mode = a.mode.get()
+        final = total if mode in ("disable", "mute", "gap") else total - removed
+        share = removed / total if total else 0.0
+        rows = {"Original": (total, ""), "Final": (final, f"{final / total * 100:.0f}%" if total else ""),
+                "Removido": (removed, f"{share * 100:.0f}%")}
+        for title, (sec, pct_text) in rows.items():
+            value, pct = self.metrics[title]
+            value.config(text=fmt_time(sec, decimals=False))
+            pct.config(text=pct_text)
+
+    def _paint_button(self):
+        a = self.app
+        if a._link_busy:
+            self.btn.set_text("Aplicando…")
+            if self.btn.enabled:
+                self.btn.set_enabled(False)
+            return
+        text = tr("Aplicar no ") + self._editor()
+        if text != self.btn.text:
+            self.btn.set_text(text)
+        if not self.btn.enabled:
+            self.btn.set_enabled(True)
+
+    def _paint_note(self):
+        a = self.app
+        text, color = self._msg, MUTED
+        if a._transcribing:
+            text = a.rep_status.cget("text") or tr("Transcrevendo…")
+        if text != self.note.cget("text"):
+            self.note.config(text=text, fg=color)
+
+    # ---------- onda ----------
+    def _paint_wave(self, force=False):
+        a, entry = self.app, self._entry()
+        w, h = self.wave.winfo_width(), self.wave.winfo_height()
+        if w < 20:
+            return
+        if self._ready():
+            sig = ("wave", id(a.levels), hash(tuple((round(s, 3), round(e, 3)) for s, e in a.cuts)), w, h)
+        elif entry and entry.get("error"):
+            sig = ("error", entry["path"], w, h)
+        elif entry:
+            sig = ("busy", entry["path"], round(float(a.progress["value"]), 2), w, h)
+        else:
+            sig = ("empty", w, h)
+        sig += (self._dropping,)
+        if sig == self._wave_sig and not force:
+            return
+        self._wave_sig = sig
+        c, u = self.wave, self.u
+        c.delete("all")
+        c.config(cursor="hand2" if not entry else "")
+        if self._dropping:
+            round_rect(c, 2, 2, w - 2, h - 2, 12 * u, fill=BLOCK, outline=ACCENT, width=2, dash=(6, 4))
+        else:
+            round_rect(c, 1, 1, w - 1, h - 1, 12 * u, fill=BLOCK, outline=BLOCK)
+        if self._dropping:
+            c.create_text(w / 2, h / 2, text=tr("Solte para abrir"), fill=ACCENT, font=(FONT, 10, "bold"))
+            return
+        if sig[0] == "empty":
+            c.create_text(w / 2, h / 2 - 11 * u, text=ui_min.GLYPH["open"], fill=MUTED,
+                          font=(ui_min.icon_font(c), 14))
+            c.create_text(w / 2, h / 2 + 12 * u, text=tr("Arraste um vídeo ou clique para abrir"), fill=MUTED,
+                          font=(FONT, 9))
+            return
+        if sig[0] == "error":
+            c.create_text(w / 2, h / 2, text=tr("Não deu para analisar este arquivo"), fill=MUTED, font=(FONT, 9),
+                          width=w - 24 * u, justify="center")
+            return
+        if sig[0] == "busy":
+            frac = max(0.0, min(1.0, float(a.progress["value"]))) if a._worker else 0.0
+            c.create_text(w / 2, h / 2 - 8 * u, text=tr("Analisando…") + (f" {frac * 100:.0f}%" if frac else ""),
+                          fill=MUTED, font=(FONT, 9))
+            x0, x1, y = w * 0.25, w * 0.75, h / 2 + 10 * u
+            c.create_line(x0, y, x1, y, fill=_mix(BLOCK, MUTED, 0.35), width=max(2, int(3 * u)), capstyle="round")
+            if frac > 0:
+                c.create_line(x0, y, x0 + (x1 - x0) * frac, y, fill=ACCENT, width=max(2, int(3 * u)),
+                              capstyle="round")
+            return
+        self._draw_bars(c, w, h)
+
+    def _peaks(self, n):
+        """maior volume (dB) de cada uma das n barras; guardado enquanto o arquivo e a largura não mudam"""
+        levels = self.app.levels
+        key = (id(levels), n)
+        if self._peaks_cache and self._peaks_cache[0] == key:
+            return self._peaks_cache[1]
+        total = len(levels)
+        out = []
+        for i in range(n):
+            a, b = i * total // n, max(i * total // n + 1, (i + 1) * total // n)
+            out.append(max(levels[a:b]) if a < total else DB_LO)
+        self._peaks_cache = (key, out)
+        return out
+
+    def _draw_bars(self, c, w, h):
+        a, u = self.app, self.u
+        total = a.info.duration or 1.0
+        m = 10 * u                              # margem dentro do bloco
+        x0, x1 = m, w - m
+        pitch = max(2.0, 3 * u)
+        bw = max(1, int(round(2 * u)))
+        n = max(1, int((x1 - x0) / pitch))
+        pitch = (x1 - x0) / n
+        sx = (x1 - x0) / total
+        cuts = sorted((s, e) for s, e in a.cuts)
+        # faixas vermelhas atrás do que sai
+        for s, e in cuts:
+            bx1, bx2 = x0 + s * sx, x0 + e * sx
+            if bx2 - bx1 < 1:
+                bx2 = bx1 + 1
+            if bx2 - bx1 > 8 * u:
+                round_rect(c, bx1, 6 * u, bx2, h - 6 * u, 4 * u, fill=CUT_BAND, outline=CUT_BAND)
+            else:
+                c.create_rectangle(bx1, 6 * u, bx2, h - 6 * u, fill=CUT_BAND, width=0)
+        starts = [s for s, _ in cuts]
+        half = h / 2 - 10 * u
+        mid = h / 2
+        for i, db in enumerate(self._peaks(n)):
+            t = (i + 0.5) / n * total
+            j = bisect.bisect_right(starts, t) - 1
+            cut = j >= 0 and cuts[j][1] > t
+            frac = max(0.0, min(1.0, (db - DB_LO) / -DB_LO))
+            hh = max(1.0, half * frac ** 1.6)
+            x = x0 + (i + 0.5) * pitch
+            c.create_line(x, mid - hh, x, mid + hh, fill=CUT if cut else KEPT, width=bw, capstyle="round")
