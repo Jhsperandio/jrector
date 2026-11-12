@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.12.0] - 2026-11-12
+
 ### Mudado
 - **Visual minimalista numa coluna de 360 px.** A barra de cima tem só ícones (Autocut, Color, SpeedRamp, Downloader e a engrenagem; o nome aparece passando o mouse) e um "Pr" verde ou vermelho com a conexão. Cada tela tem um só botão azul, embaixo:
   - **Autocut:** o arquivo, a onda com os cortes em vermelho, um controle de intensidade (Leve → Forte, os cinco ritmos de antes), a margem antes e depois da fala (0 a 500 ms), Original/Final/Removido e "Aplicar no Premiere". O corte de repetições e de erros de fala saiu.
