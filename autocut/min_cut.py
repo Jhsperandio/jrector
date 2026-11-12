@@ -175,7 +175,8 @@ class MinCut:
         if on != bool(self.xf_tags.winfo_manager()):   # as opções só aparecem com o crossfade ligado
             if on:
                 self.xf_tags.pack(side="right")
-                if not self.ai_panel.winfo_manager():   # painel da IA aberto: o exemplo volta ao fechar
+                panel = getattr(self, "ai_panel", None)   # (ainda não existe enquanto a tela monta)
+                if panel is None or not panel.winfo_manager():   # painel da IA aberto: o exemplo volta ao fechar
                     self.xf_more.pack(fill="x", after=self.xf_anchor)
             else:
                 self.xf_tags.pack_forget()
