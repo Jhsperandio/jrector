@@ -1714,26 +1714,29 @@ class App:
 
         # O crossfade do Premiere é centrado na emenda e usa metade da duração de dentro do trecho cortado, de cada
         # lado. Quando ali tem fala (cortes da versão curta, repetições) ou o trecho é curto demais, o som cortado
-        # toca por baixo da emenda e soa como eco. Então: primeiro os cortes com silêncio de sobra nas duas pontas,
-        # com crossfade; depois os outros, sem crossfade (tempos já descontando o que a primeira passada tirou).
-        first, second = ranges, []
+        # toca por baixo da emenda e soa como eco. Então só leva crossfade o corte com silêncio de sobra nas duas
+        # pontas; os outros vão sem.
+        # A ORDEM IMPORTA: primeiro os cortes sem crossfade, por último os com crossfade. A extensão move os
+        # clipes para fechar cada corte mas não move as transições que já estão na trilha: se o crossfade entrasse
+        # antes, a passada seguinte o deixava solto no meio de um clipe (eco e, às vezes, o "Player:55").
+        plain, faded = [], ranges
         if mode == "remove" and xfade_frames > 0 and (job["xfade"]["audio"] or job["xfade"]["video"]):
-            first, second = self._split_for_xfade(clips, entries, ranges, xfade_frames / fps)
+            faded, plain = self._split_for_xfade(clips, entries, ranges, xfade_frames / fps)
 
         def work():
-            result = self.premiere.cut_in_place(dict(job, ranges=first)) if first else {"ok": True, "ranges": 0,
-                                                                                         "seconds": 0.0}
-            if result.get("ok") and second:
-                later = self.premiere.cut_in_place(dict(job, ranges=_shifted(second, first, fps), backup=False,
-                                                        xfade=dict(job["xfade"], frames=0)))
+            result = {"ok": True, "ranges": 0, "seconds": 0.0, "transitions": 0}
+            if plain:   # 1) sem crossfade (com o backup, que é feito uma vez só, antes de qualquer corte)
+                result = self.premiere.cut_in_place(dict(job, ranges=plain, xfade=dict(job["xfade"], frames=0)))
+            if result.get("ok") and faded:   # 2) com crossfade, já nos tempos depois da passada 1
+                later = self.premiere.cut_in_place(dict(job, ranges=_shifted(faded, plain, fps),
+                                                        backup=job["backup"] and not plain))
                 if later.get("ok"):
                     result = dict(later, ranges=result.get("ranges", 0) + later.get("ranges", 0),
                                   seconds=result.get("seconds", 0.0) + later.get("seconds", 0.0),
-                                  transitions=result.get("transitions", 0), backup=result.get("backup") or "",
-                                  transitionError=result.get("transitionError", ""))
+                                  backup=result.get("backup") or later.get("backup") or "")
                 else:
-                    result = dict(later, error=f"{result.get('ranges', 0)} cortes com crossfade entraram, mas os "
-                                               f"outros não: {later.get('error', '')}")
+                    result = dict(later, error=f"{result.get('ranges', 0)} cortes sem crossfade entraram, mas os "
+                                               f"com crossfade não: {later.get('error', '')}")
             self.root.after(0, lambda: self._applied(result, "Premiere", in_place=True))
 
         threading.Thread(target=work, daemon=True).start()
