@@ -10,9 +10,11 @@ import os
 import tkinter as tk
 from tkinter import font as tkfont
 
-from . import player, repeats, ui_min
+import threading
+
+from . import ai_cut, player, repeats, ui_min
 from .engine import STEP
-from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, VIDEO_CLIP, G, _mix,
+from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, FIELD, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, VIDEO_CLIP, G, _mix,
                   draw_crossfade, fmt_time, round_rect, tr)
 from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, glyph_label, icon_slider, px, switch_row
 
@@ -22,6 +24,7 @@ CUT_BAND = _mix(BLOCK, CUT, 0.16)    # faixa vermelha translúcida atrás do que
 DB_LO = -60.0                        # piso da onda (abaixo disso a barra fica mínima)
 PREV, NEXT = "", ""      # setas da fonte de ícones
 TICK_MS = 400
+AI_GLYPH, AI_FG = "\uF4A5", "#9b7bff"                  # brilhos (Segoe Fluent Icons)
 
 
 class MinCut:
@@ -128,8 +131,11 @@ class MinCut:
         self.app.xfade_ms.trace_add("write", lambda *_: self._paint_xf_demo())
         self._paint_xfade()
 
+        # 4c. versão curta com IA (o Claude escolhe as frases que saem; tudo revisável na onda antes de aplicar)
+        self._build_ai(body, parent)
+
         # 5. números
-        nums = tk.Frame(body, bg=BG)
+        nums = self.nums = tk.Frame(body, bg=BG)
         nums.pack(fill="x", pady=(px(parent, 18), 0))
         gap = px(parent, 8)
         self.metrics = {}
@@ -157,9 +163,11 @@ class MinCut:
         self._xf_kind = kind
         self.app.xfade.set(kind)
 
-    def _paint_xfade(self):
+    def _paint_xfade(self, force=False):
         kind = self.app.xfade.get()
         on = kind != "none"
+        if force and on and not self.xf_more.winfo_manager():
+            self.xf_more.pack(fill="x", after=self.xf_anchor)
         if on:
             self._xf_kind = kind
         if self.xf_on.get() != on:
@@ -167,7 +175,8 @@ class MinCut:
         if on != bool(self.xf_tags.winfo_manager()):   # as opções só aparecem com o crossfade ligado
             if on:
                 self.xf_tags.pack(side="right")
-                self.xf_more.pack(fill="x", after=self.xf_anchor)
+                if not self.ai_panel.winfo_manager():   # painel da IA aberto: o exemplo volta ao fechar
+                    self.xf_more.pack(fill="x", after=self.xf_anchor)
             else:
                 self.xf_tags.pack_forget()
                 self.xf_more.pack_forget()
@@ -278,6 +287,221 @@ class MinCut:
         # repetições e erros de fala saem da transcrição: ligar sem ela ainda feita já transcreve
         if var.get():
             self._transcribe_if_needed()
+
+    # ---------- versão curta com IA ----------
+    def _build_ai(self, body, parent):
+        p = lambda v: px(parent, v)   # noqa: E731
+        self.ai_on = tk.BooleanVar(value=True)
+        self.ai_target = tk.DoubleVar(value=0.6)   # fração da duração atual (já sem os silêncios)
+        self._ai_busy = self._ai_pending = False
+        self._ai_status = ("", MUTED)
+        self._has_key = None
+        wrap = tk.Frame(body, bg=BG)
+        wrap.pack(fill="x", pady=(p(12), 0))
+        self.ai_btn = PillButton(wrap, "Versão curta com IA", self._ai_toggle, glyph=AI_GLYPH, height=34, size=10)
+        self.ai_btn.pack(fill="x")
+        self.ai_panel = panel = tk.Frame(wrap, bg=BG)
+
+        row = tk.Frame(panel, bg=BG)
+        row.pack(fill="x", pady=(p(10), 0))
+        ui_min.caption(row, "Duração final", BG).pack(side="left")
+        self.ai_target_label = tk.Label(row, text="", bg=BG, fg=TEXT, font=(FONT, 9, "bold"))
+        self.ai_target_label.pack(side="right")
+        ui_min.MinSlider(panel, self.ai_target, 0.2, 0.95, 0.05, BG).pack(fill="x", pady=(p(2), 0))
+        self.ai_target.trace_add("write", lambda *_: self._paint_ai())
+
+        self.ai_goal = self._pill_entry(panel, "O que manter ou tirar (opcional)")
+        self.ai_goal_box.pack(fill="x", pady=(p(8), 0))
+
+        self.ai_key_row = tk.Frame(panel, bg=BG)   # só aparece sem chave salva
+        self.ai_key = self._pill_entry(self.ai_key_row, "Chave da API do Claude (sk-ant-…)", secret=True)
+        self.ai_key_box.pack(side="left", fill="x", expand=True)
+        PillButton(self.ai_key_row, "Salvar", self._ai_save_key, height=30, size=9).pack(side="left", padx=(p(6), 0))
+        self.ai_key_hint = tk.Label(panel, text=tr("Crie a chave em console.anthropic.com (cada versão curta custa "
+                                                   "centavos de dólar)"), bg=BG, fg=ACCENT, font=(FONT, 8),
+                                    cursor="hand2", anchor="w", justify="left", wraplength=p(320))
+        self.ai_key_hint.bind("<ButtonRelease-1>", lambda e: os.startfile(ai_cut.KEY_URL))
+
+        act = self.ai_act = tk.Frame(panel, bg=BG)
+        act.pack(fill="x", pady=(p(8), 0))
+        self.ai_go = PillButton(act, "Gerar", self._ai_generate, glyph=AI_GLYPH, height=30, size=9, min_width=128)
+        self.ai_go.pack(side="left")
+        self.ai_result = tk.Frame(act, bg=BG)
+        self.ai_clear = RoundIcon(self.ai_result, "close", "Tirar os cortes da IA", self._ai_clear, size=26,
+                                  glyph_size=8)
+        self.ai_clear.pack(side="right")
+        self.ai_switch = switch_row(self.ai_result, self.ai_on, AI_GLYPH, "", BG, command=self._ai_switched)
+        self.ai_switch.pack(side="right", padx=(0, p(6)))
+        self.ai_note = tk.Label(panel, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                                wraplength=p(320))
+        self.ai_note.pack(fill="x", pady=(p(6), 0))
+        self._paint_ai()
+
+    def _pill_entry(self, parent, placeholder, secret=False):
+        """Campo em pílula com texto de exemplo (some ao digitar)."""
+        box = ui_min.Card(parent, FIELD, radius=15, padx=12, pady=5,
+                          outline=ui_min.LINE)
+        var = tk.StringVar()
+        e = tk.Entry(box.inner, textvariable=var, bg=box.fill, fg=MUTED, insertbackground=TEXT, relief="flat",
+                     font=(FONT, 9), highlightthickness=0)
+        e.pack(fill="x")
+        e.insert(0, tr(placeholder))
+        e._ph, e._secret = tr(placeholder), secret
+
+        def focus_in(_):
+            if e.get() == e._ph and e.cget("fg") == MUTED:
+                e.delete(0, "end")
+                e.config(fg=TEXT, show="•" if secret else "")
+
+        def focus_out(_):
+            if not e.get():
+                e.config(fg=MUTED, show="")
+                e.insert(0, e._ph)
+        e.bind("<FocusIn>", focus_in)
+        e.bind("<FocusOut>", focus_out)
+        if secret:
+            self.ai_key_box = box
+        else:
+            self.ai_goal_box = box
+        return e
+
+    @staticmethod
+    def _entry_text(e):
+        return "" if e.cget("fg") == MUTED else e.get().strip()
+
+    def _ai_toggle(self):
+        # com o painel aberto, os números (e o exemplo do crossfade) saem para caber tudo na coluna
+        if self.ai_panel.winfo_manager():
+            self.ai_panel.pack_forget()
+            self.nums.pack(fill="x", pady=(px(self.page, 18), 0), after=self.ai_btn.master)
+            self._paint_xfade(force=True)
+        else:
+            self.ai_panel.pack(fill="x")
+            self.nums.pack_forget()
+            self.xf_more.pack_forget()
+        self._paint_ai()
+
+    def _ai_save_key(self):
+        key = self._entry_text(self.ai_key)
+        if not key.startswith("sk-ant-"):
+            self._ai_status = (tr("Essa não parece uma chave da API do Claude (começa com sk-ant-)."), CUT)
+        else:
+            try:
+                ai_cut.save_key(key)
+                self._has_key = True
+                self._ai_status = (tr("Chave salva neste computador (criptografada pelo Windows)."), ui_min.OK)
+            except OSError:
+                self._ai_status = (tr("Não deu para salvar a chave."), CUT)
+        self.ai_key.delete(0, "end")
+        self.root.focus_set()
+        self._paint_ai()
+
+    def _ai_final(self, entry=None):
+        """(duração do vídeo, duração depois dos cortes que não são da IA)"""
+        a = self.app
+        total = a.info.duration if self._ready() else 0.0
+        fails = [f for f in a._active_failures() if f.active]
+        base = repeats.merge_cuts(a.silences, a._active_repeats() + fails)   # tudo menos os cortes da IA
+        return total, total - sum(e - s for s, e in base)
+
+    def _ai_generate(self):
+        a, entry = self.app, self._entry()
+        if self._ai_busy or not self._ready() or not entry:
+            if not self._ready():
+                self._ai_status = (tr("Abra um vídeo primeiro."), CUT)
+                self._paint_ai()
+            return
+        key = ai_cut.load_key()
+        if not key:
+            self._ai_status = (tr("Cole a chave da API do Claude e clique em Salvar."), CUT)
+            self._paint_ai()
+            return
+        if entry.get("words") is None:   # a IA lê a transcrição: transcreve antes
+            self._ai_pending = True
+            self._ai_status = (tr("Transcrevendo o vídeo… depois a IA lê o texto."), MUTED)
+            if not a._transcribing:
+                a.transcribe_all()
+            self._paint_ai()
+            return
+        segs = ai_cut.segments(entry["words"])
+        if not segs:
+            self._ai_status = (tr("Não achei fala neste vídeo."), CUT)
+            self._paint_ai()
+            return
+        total, final = self._ai_final()
+        target = final * float(self.ai_target.get())
+        goal = self._entry_text(self.ai_goal)
+        self._ai_busy, self._ai_pending = True, False
+        self._ai_status = (tr("O Claude está lendo a transcrição…"), MUTED)
+        self._paint_ai()
+
+        def work():
+            try:
+                cuts, summary = ai_cut.plan(segs, total, final, target, goal, key)
+                res = (cuts, summary, None)
+            except ai_cut.AiError as e:
+                res = (None, "", str(e))
+            except Exception as e:  # noqa: BLE001 - qualquer outra falha vira recado na tela
+                res = (None, "", tr("Falhou: ") + str(e))
+            self.root.after(0, lambda: self._ai_done(entry, *res))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ai_done(self, entry, cuts, summary, err):
+        self._ai_busy = False
+        if err:
+            self._ai_status = (err, CUT)
+        else:
+            entry["ai"] = cuts
+            self.ai_on.set(True)
+            gone = sum(c.end - c.start for c in cuts)
+            self._ai_status = (f"{len(cuts)} " + tr("trecho(s) a menos") + f" · −{fmt_time(gone, decimals=False)}"
+                               + (f"\n{summary}" if summary else ""), ui_min.OK if cuts else MUTED)
+            self.app.schedule_update()
+        self._paint_ai()
+
+    def _ai_switched(self):
+        for c in (self._entry() or {}).get("ai") or []:
+            c.active = self.ai_on.get()
+        self.app.schedule_update()
+
+    def _ai_clear(self):
+        entry = self._entry()
+        if entry:
+            entry["ai"] = []
+            self.app.schedule_update()
+        self._ai_status = ("", MUTED)
+        self._paint_ai()
+
+    def _paint_ai(self):
+        if not hasattr(self, "ai_note"):
+            return
+        total, final = self._ai_final() if self._ready() else (0.0, 0.0)
+        frac = float(self.ai_target.get())
+        self.ai_target_label.config(text=(f"{fmt_time(final * frac, decimals=False)}  ({frac * 100:.0f}%)"
+                                          if final else f"{frac * 100:.0f}%"))
+        if self._has_key is None:
+            self._has_key = bool(ai_cut.load_key())
+        has_key = self._has_key
+        show_key = not has_key and bool(self.ai_panel.winfo_manager())
+        if show_key != bool(self.ai_key_row.winfo_manager()):
+            if show_key:
+                self.ai_key_row.pack(fill="x", pady=(px(self.page, 8), 0), before=self.ai_act)
+                self.ai_key_hint.pack(fill="x", pady=(px(self.page, 4), 0), after=self.ai_key_row)
+            else:
+                self.ai_key_row.pack_forget()
+                self.ai_key_hint.pack_forget()
+        cuts = (self._entry() or {}).get("ai") or []
+        if bool(cuts) != bool(self.ai_result.winfo_manager()):
+            if cuts:
+                self.ai_result.pack(side="right")
+            else:
+                self.ai_result.pack_forget()
+        if cuts:
+            self.ai_switch.winfo_children()[-1].config(text=f"{tr('Cortes da IA')} ({len(cuts)})")
+        self.ai_go.set_text(tr("Gerando…") if self._ai_busy else (tr("Gerar de novo") if cuts else tr("Gerar")))
+        self.ai_go.set_enabled(not self._ai_busy)
+        text, color = self._ai_status
+        self.ai_note.config(text=text, fg=color)
 
     def _transcribe_if_needed(self, only_if_model_ready=False):
         a, entry = self.app, self._entry()
@@ -509,6 +733,15 @@ class MinCut:
         self._paint_metrics()
         self._paint_button()
         self._paint_note()
+        if self._ai_pending and not a._transcribing:   # a transcrição que a IA pediu terminou
+            entry = self._entry()
+            if entry and entry.get("words") is not None:
+                self._ai_generate()
+            elif entry and entry.get("words") is None and not a._transcribing:
+                self._ai_pending = False
+                self._ai_status = (tr("A transcrição não terminou. Tente de novo."), CUT)
+        if self.ai_panel.winfo_manager():
+            self._paint_ai()
         if a._play and not self._ph_job:   # tocando (começou por outro caminho): o marcador acompanha
             self._ph_tick()
 
@@ -602,7 +835,8 @@ class MinCut:
         if self._ready() and getattr(self, "_view_for", None) != id(a.levels):   # outro arquivo: sem zoom
             self._view_for, self.view = id(a.levels), None
         if self._ready():
-            sig = ("wave", id(a.levels), hash(tuple((round(s, 3), round(e, 3)) for s, e in a.cuts)), w, h,
+            ai_sig = tuple((round(c.start, 3), c.active) for c in (entry or {}).get("ai") or [])
+            sig = ("wave", id(a.levels), hash(tuple((round(s, 3), round(e, 3)) for s, e in a.cuts)), w, h, ai_sig,
                    self.view)
         elif entry and entry.get("error"):
             sig = ("error", entry["path"], w, h)
@@ -696,16 +930,21 @@ class MinCut:
                         x = x0 + (t - t0) * sx
                         c.create_line(x, 4 * u, x, h - 4 * u, fill=CUT, width=max(1, int(u)))
         starts = [s for s, _ in cuts]
+        ai = sorted((c.start, c.end) for c in (self._entry() or {}).get("ai") or [] if c.active)
+        ai_starts = [s for s, _ in ai]
         half = h / 2 - 10 * u
         mid = h / 2
         for i, db in enumerate(self._peaks(n, t0, t1)):
             t = t0 + (i + 0.5) / n * span
             j = bisect.bisect_right(starts, t) - 1
             cut = j >= 0 and cuts[j][1] > t
+            k = bisect.bisect_right(ai_starts, t) - 1
+            by_ai = cut and k >= 0 and ai[k][1] > t
             frac = max(0.0, min(1.0, (db - DB_LO) / -DB_LO))
             hh = max(1.0, half * frac ** 1.6)
             x = x0 + (i + 0.5) * pitch
-            c.create_line(x, mid - hh, x, mid + hh, fill=CUT if cut else KEPT, width=bw, capstyle="round")
+            color = AI_FG if by_ai else (CUT if cut else KEPT)   # roxo: o que a versão curta com IA tirou
+            c.create_line(x, mid - hh, x, mid + hh, fill=color, width=bw, capstyle="round")
         if zoomed:   # onde está: o tempo nas pontas e a parte visível numa linha fina embaixo
             for x, anchor, t in ((x0 + 2 * u, "nw", t0), (x1 - 2 * u, "ne", t1)):
                 c.create_text(x, 5 * u, text=fmt_time(t), anchor=anchor, fill=MUTED, font=(FONT, 7))

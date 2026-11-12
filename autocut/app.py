@@ -2147,7 +2147,8 @@ class App:
                 lo, hi = engine.suggest_thresholds(entry["levels"]) if self.auto_threshold.get() else (p.min_db, p.max_db)
             p.min_db, p.max_db = lo, hi
         silences = engine.detect(entry["levels"], p, entry["info"].duration)[0]
-        cuts = repeats.merge_cuts(silences, self._active_repeats(entry) + self._active_failures(entry))
+        cuts = repeats.merge_cuts(silences, self._active_repeats(entry) + self._active_failures(entry) +
+                                  (entry.get("ai") or []))   # versão curta com IA (ai_cut)
         return engine.keep_segments(cuts, entry["info"].duration)
 
     def _fps_for(self, info):
@@ -2349,7 +2350,8 @@ class App:
             self._detect_key = key
         reps = self._active_repeats()
         fails = [f for f in self._active_failures() if f.active]
-        self.cuts = repeats.merge_cuts(self.silences, reps + fails)
+        entry = self.files[self.current] if 0 <= self.current < len(self.files) else {}
+        self.cuts = repeats.merge_cuts(self.silences, reps + fails + (entry.get("ai") or []))   # + versão curta (IA)
         total, visible = self._visible()
         self._clamp_view()
         t0, t1 = self.view_start, self.view_start + visible
