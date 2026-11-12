@@ -250,7 +250,7 @@ class Finder:
             tk.Label(head, text="Jrector", bg=BG, fg=TEXT, font=(FONT, 16, "bold")).pack(side="left")
             tk.Label(head, text=" Finder", bg=BG, fg=ACCENT, font=(FONT, 16, "bold")).pack(side="left")
         else:
-            tk.Label(head, text="Efeitos no Premiere", bg=BG, fg=TEXT, font=(FONT, 13, "bold")).pack(side="left")
+            tk.Label(head, text="Finder", bg=BG, fg=TEXT, font=(FONT, 13, "bold")).pack(side="left")
 
         bar = RoundFrame(r, PANEL, radius=12, padx=10, pady=6)
         bar.pack(fill="x", padx=20, pady=(4, 0))

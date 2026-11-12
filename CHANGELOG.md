@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Mudado
+- **Barra de cima só com ícones.** Autocut, Color, SpeedRamp e Downloader viram quadrados com ícone (o nome aparece passando o mouse); a tela aberta fica azul. A engrenagem, à direita, junta o Finder (atalho do buscador e teclas de efeito/preset), idioma/tema/tamanho, pasta de dados, atualizações, Galeria e CapMarker. A janela abre com a largura que as telas pedem (610 px) em vez de 720.
+
 ## [3.11.0] - 2026-11-02
 
 ### Mudado

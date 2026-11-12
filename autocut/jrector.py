@@ -7,6 +7,7 @@ import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
+from tkinter import font as tkfont
 
 from . import finder, i18n, paths, settings, tray, updater
 from .capmarker import CapMarker
@@ -14,17 +15,60 @@ from .ramp import Ramp
 from .color import Color
 from .gallery import Gallery
 from .app import (G, ON_FG, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
-                  THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
+                  THEME_SPEC, App, RoundFrame, TkinterDnD, Tooltip, make_button, round_rect, tr)
 from .downloader import Downloader, ProgressBar
 from .version import VERSION
 
 STATE_FILE = os.path.join(paths.DATA_DIR, "jrector.json")
-TABS = (("cut", "✂  Autocut"), ("download", "↓  Downloader"), ("effects", "✦  Finder"), ("chapters", "⚑  CapMarker"), ("ramp", "∿  SpeedRamp"), ("gallery", "▦  Galeria"), ("color", "◐  Color"))
+# barra de cima: só ícones (o nome aparece passando o mouse). O Finder, a Galeria e o CapMarker ficam na engrenagem.
+NAV = (("cut", "", "Autocut"), ("color", "", "Color"), ("ramp", "", "SpeedRamp"),
+       ("download", "", "Downloader"))
+SETTINGS_GLYPH = ""
+PAGES = ("cut", "color", "ramp", "download", "settings", "chapters", "gallery")
+ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")   # Windows 11 / Windows 10
 CLOSE_HOVER = "#c42b1c"
 
 user32 = ctypes.windll.user32
 GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
 SW_MINIMIZE, SW_RESTORE = 6, 9
+
+
+def icon_font(root):
+    families = set(tkfont.families(root))
+    return next((f for f in ICON_FONTS if f in families), FONT)
+
+
+class IconTile(tk.Canvas):
+    """Botão quadrado arredondado com um ícone: fundo escuro próprio, azul quando é a tela aberta."""
+
+    def __init__(self, parent, glyph, tip, command, bg, family, unit, size=(38, 34), glyph_size=13):
+        w, h = int(size[0] * unit), int(size[1] * unit)
+        super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, cursor="hand2")
+        self.w, self.h, self.unit, self.on, self.hover = w, h, unit, False, False
+        self.glyph, self.family, self.glyph_size, self.command = glyph, family, glyph_size, command
+        self.bind("<Enter>", lambda e: self._set_hover(True), add="+")
+        self.bind("<Leave>", lambda e: self._set_hover(False), add="+")
+        self.bind("<ButtonRelease-1>", lambda e: self.command())
+        Tooltip(self, tip)
+        self._draw()
+
+    def _set_hover(self, value):
+        self.hover = value
+        self._draw()
+
+    def set_on(self, value):
+        if value != self.on:
+            self.on = value
+            self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        if self.on:
+            fill, outline, fg = ACCENT, ACCENT, ON_FG
+        else:
+            fill, outline, fg = (TAB_ON if self.hover else CARD), BORDER, (TEXT if self.hover else MUTED)
+        round_rect(self, 1, 1, self.w - 1, self.h - 1, int(10 * self.unit), fill=fill, outline=outline)
+        self.create_text(self.w / 2, self.h / 2, text=self.glyph, fill=fg, font=(self.family, self.glyph_size))
 
 
 def load_state():
@@ -89,25 +133,35 @@ class Jrector:
             w.bind("<B1-Motion>", self._drag_move)
         for w in drag[3:]:   # botão direito na logo (ou no nome): configurações
             w.bind("<Button-3>", lambda e: SettingsDialog(self))
-        bar = RoundFrame(top, CARD, radius=14, padx=3, pady=3)
-        bar.pack(side="left", fill="x", expand=True, padx=(16, 0))
-        self.tab_buttons, self.pages = {}, {}
-        for col, (key, label) in enumerate(TABS):
-            bar.inner.columnconfigure(col, weight=1)   # cada aba do tamanho do nome (com 7, iguais cortava os nomes)
-            b = make_button(bar.inner, label, lambda k=key: self.show(k), small=True)
-            b.grid(row=0, column=col, sticky="ew", padx=1)
-            self.tab_buttons[key] = b
-            self.pages[key] = tk.Frame(root, bg=BG)
+        # navegação só com ícones, cada um no seu quadrado; a engrenagem separada à direita
+        unit = max(1.0, root.winfo_fpixels("1i") / 96) * k
+        family = icon_font(root)
+        nav = tk.Frame(top, bg=BG)
+        nav.pack(side="right")
+        self.tiles, self.pages = {}, {key: tk.Frame(root, bg=BG) for key in PAGES}
+        for key, glyph, tip in NAV:
+            t = IconTile(nav, glyph, tip, lambda k=key: self.show(k), BG, family, unit)
+            t.pack(side="left", padx=(0, int(6 * unit)))
+            self.tiles[key] = t
+        tk.Frame(nav, bg=BORDER, width=1, height=int(20 * unit)).pack(side="left", padx=(0, int(6 * unit)))
+        self.tiles["settings"] = IconTile(nav, SETTINGS_GLYPH, "Configurações e Finder", lambda: self.show("settings"),
+                                          BG, family, unit)
+        self.tiles["settings"].pack(side="left")
 
-        # as três funções, cada uma na sua aba
         self.cut = App(root, parent=self.pages["cut"], host=self)
         self.download = Downloader(root, parent=self.pages["download"], host=self)
-        self.effects = finder.Finder(root, parent=self.pages["effects"], host=self)
+        self.effects = finder.Finder(root, parent=self._build_settings(self.pages["settings"], family, unit), host=self)
         self.chapters = CapMarker(root, self.pages["chapters"], self)
         self.ramp = Ramp(root, self.pages["ramp"], self)
         self.gallery = Gallery(root, self.pages["gallery"], self)
         self.color = Color(root, self.pages["color"], self)
         self.effects._rebuild_items()   # presets da Galeria entram no buscador e nos atalhos
+        # largura: a da tela mais larga, não mais os 720 px fixos de quando havia sete abas com nome
+        root.update_idletasks()
+        # (a Galeria e o aviso de conexão do Autocut só crescem depois de abertos: 610 é o que eles pedem)
+        self.min_w = max([p.winfo_reqwidth() + 2 for p in self.pages.values()] + [int(610 * k)])
+        root.geometry(f"{self.min_w}x{h}")
+        root.minsize(self.min_w, min(int(720 * k), root.winfo_screenheight() - 80))
         self._migrate_startup()
 
         self.current = None
@@ -182,18 +236,35 @@ class Jrector:
 
     def _resize_move(self, e):
         x, y, w, h = self._resize
-        self.root.geometry(f"{max(680, w + e.x_root - x)}x{max(720, h + e.y_root - y)}")
+        self.root.geometry(f"{max(self.min_w, w + e.x_root - x)}x{max(720, h + e.y_root - y)}")
+
+    def _build_settings(self, page, family, unit):
+        """A engrenagem: atalhos para o resto das configurações e ferramentas, e o Finder embaixo (atalho do buscador
+        e teclas de efeito/preset). Devolve a moldura onde o Finder se monta."""
+        row = tk.Frame(page, bg=BG)
+        row.pack(fill="x", padx=20, pady=(14, 0))
+        for glyph, tip, cmd in (("", "Idioma, tema e tamanho", lambda: SettingsDialog(self)),
+                                ("", "Pasta de dados", lambda: DataDirDialog(self)),
+                                ("", "Procurar atualizações", lambda: self.check_updates(manual=True)),
+                                ("", "Galeria de presets", lambda: self.show("gallery")),
+                                ("", "CapMarker", lambda: self.show("chapters"))):
+            IconTile(row, glyph, tip, cmd, BG, family, unit).pack(side="left", padx=(0, int(6 * unit)))
+        holder = tk.Frame(page, bg=BG)
+        holder.pack(fill="both", expand=True)
+        return holder
 
     def show(self, key):
+        if key == "effects":   # a aba Finder de antes agora é a engrenagem
+            key = "settings"
         if key not in self.pages:
             key = "cut"
         if key == self.current:
             return
-        for k, page in self.pages.items():
+        for page in self.pages.values():
             page.pack_forget()
-            active = k == key
-            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
-                                           hover=TAB_ON_HOVER if active else BORDER)
+        lit = key if key in self.tiles else "settings"   # Galeria e CapMarker abrem pela engrenagem
+        for k, tile in self.tiles.items():
+            tile.set_on(k == lit)
         self.pages[key].pack(fill="both", expand=True)
         self.current = key
         self.state["tab"] = key
