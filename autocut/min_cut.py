@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from . import player, repeats, ui_min
+from .engine import STEP
 from .app import (ACCENT, BG, DND_FILES, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, G, _mix,
                   fmt_time, round_rect, tr)
 from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, glyph_label, icon_slider, px, switch_row
@@ -29,6 +30,8 @@ class MinCut:
         self.u = ui_min.unit(parent)
         self._job = None
         self._wave_sig = None        # o que a onda mostra agora (para não redesenhar à toa)
+        self.view = None             # (início, fim) em s do trecho que a onda mostra com zoom; None = tudo
+        self._pan = None
         self._peaks_cache = None
         self._sync_level = False
         self._dropping = False
@@ -70,6 +73,11 @@ class MinCut:
         self.wave.pack(fill="x", pady=(px(parent, 12), 0))
         self.wave.bind("<Configure>", lambda e: self._paint_wave(force=True))
         self.wave.bind("<ButtonRelease-1>", self._wave_click)
+        # zoom: roda do mouse (no ponto do mouse); arrastar anda pela onda; duplo clique volta a mostrar tudo
+        self.wave.bind("<MouseWheel>", self._wave_wheel)
+        self.wave.bind("<ButtonPress-1>", self._pan_start)
+        self.wave.bind("<B1-Motion>", self._pan_move)
+        self.wave.bind("<Double-Button-1>", lambda e: self._set_view(None))
 
         # 3. intensidade (os cinco ritmos do Autocut, do mais leve ao mais forte)
         self.level = tk.DoubleVar(value=self._current_level())
@@ -250,7 +258,59 @@ class MinCut:
             a.select_file(a.current + d)
             self._sync()
 
+    # ---------- zoom na onda ----------
+    def _span(self):
+        total = self.app.info.duration if self._ready() else 0.0
+        v0, v1 = self.view or (0.0, total)
+        return total, v0, v1
+
+    def _set_view(self, view):
+        total = self.app.info.duration if self._ready() else 0.0
+        if view is not None and total:
+            v0, v1 = view
+            span = min(total, max(0.25, v1 - v0))   # até 0,25 s na largura toda (25 janelas de 10 ms)
+            v0 = max(0.0, min(total - span, v0))
+            view = None if span >= total - 1e-6 else (v0, v0 + span)
+        if view != self.view:
+            self.view = view
+            self._paint_wave(force=True)
+
+    def _wave_x0x1(self):
+        m = 10 * self.u
+        return m, self.wave.winfo_width() - m
+
+    def _time_at(self, x):
+        total, v0, v1 = self._span()
+        x0, x1 = self._wave_x0x1()
+        return v0 + (min(x1, max(x0, x)) - x0) / max(1, x1 - x0) * (v1 - v0)
+
+    def _wave_wheel(self, e):
+        if not self._ready():
+            return
+        total, v0, v1 = self._span()
+        if e.state & 0x0001:   # Shift + roda: anda para os lados
+            step = (v1 - v0) * 0.15 * (-1 if e.delta > 0 else 1)
+            self._set_view((v0 + step, v1 + step))
+            return
+        at = self._time_at(e.x)
+        f = 1 / 1.35 if e.delta > 0 else 1.35
+        frac = (at - v0) / max(1e-9, v1 - v0)
+        span = (v1 - v0) * f
+        self._set_view((at - frac * span, at - frac * span + span))
+
+    def _pan_start(self, e):
+        self._pan = (e.x, self._span()[1:]) if self.view else None
+
+    def _pan_move(self, e):
+        if not self._pan or not self.view:
+            return
+        x, (v0, v1) = self._pan
+        x0, x1 = self._wave_x0x1()
+        dt = (e.x - x) / max(1, x1 - x0) * (v1 - v0)
+        self._set_view((v0 - dt, v1 - dt))
+
     def _wave_click(self, _):
+        self._pan = None
         if not self.app.files:
             self.app.open_file()
             self._sync()
@@ -437,8 +497,11 @@ class MinCut:
         w, h = self.wave.winfo_width(), self.wave.winfo_height()
         if w < 20:
             return
+        if self._ready() and getattr(self, "_view_for", None) != id(a.levels):   # outro arquivo: sem zoom
+            self._view_for, self.view = id(a.levels), None
         if self._ready():
-            sig = ("wave", id(a.levels), hash(tuple((round(s, 3), round(e, 3)) for s, e in a.cuts)), w, h)
+            sig = ("wave", id(a.levels), hash(tuple((round(s, 3), round(e, 3)) for s, e in a.cuts)), w, h,
+                   self.view)
         elif entry and entry.get("error"):
             sig = ("error", entry["path"], w, h)
         elif entry:
@@ -481,48 +544,68 @@ class MinCut:
             return
         self._draw_bars(c, w, h)
 
-    def _peaks(self, n):
-        """maior volume (dB) de cada uma das n barras; guardado enquanto o arquivo e a largura não mudam"""
+    def _peaks(self, n, t0, t1):
+        """maior volume (dB) de cada uma das n barras entre t0 e t1; guardado enquanto nada disso muda"""
         levels = self.app.levels
-        key = (id(levels), n)
+        key = (id(levels), n, round(t0, 4), round(t1, 4))
         if self._peaks_cache and self._peaks_cache[0] == key:
             return self._peaks_cache[1]
         total = len(levels)
+        i0, i1 = t0 / STEP, t1 / STEP
         out = []
         for i in range(n):
-            a, b = i * total // n, max(i * total // n + 1, (i + 1) * total // n)
-            out.append(max(levels[a:b]) if a < total else DB_LO)
+            a = int(i0 + (i1 - i0) * i / n)
+            b = max(a + 1, int(i0 + (i1 - i0) * (i + 1) / n))
+            out.append(max(levels[a:min(b, total)]) if a < total else DB_LO)
         self._peaks_cache = (key, out)
         return out
 
     def _draw_bars(self, c, w, h):
         a, u = self.app, self.u
-        total = a.info.duration or 1.0
+        total, t0, t1 = self._span()
+        total = total or 1.0
+        span = max(1e-6, t1 - t0)
         m = 10 * u                              # margem dentro do bloco
         x0, x1 = m, w - m
-        pitch = max(2.0, 3 * u)
-        bw = max(1, int(round(2 * u)))
+        # com zoom, uma barra por janela de 10 ms quando cabe (até 3 px de passo)
+        pitch = max(2.0, 3 * u, (x1 - x0) / max(1.0, span / STEP))
+        bw = max(1, int(round(min(pitch * 0.66, 2 * u if span / STEP * 3 * u > x1 - x0 else pitch * 0.6))))
         n = max(1, int((x1 - x0) / pitch))
         pitch = (x1 - x0) / n
-        sx = (x1 - x0) / total
+        sx = (x1 - x0) / span
         cuts = sorted((s, e) for s, e in a.cuts)
-        # faixas vermelhas atrás do que sai
+        zoomed = self.view is not None
+        # faixas vermelhas atrás do que sai (com zoom, a borda de cada corte vira uma linha)
         for s, e in cuts:
-            bx1, bx2 = x0 + s * sx, x0 + e * sx
+            if e < t0 or s > t1:
+                continue
+            bx1, bx2 = x0 + (max(s, t0) - t0) * sx, x0 + (min(e, t1) - t0) * sx
             if bx2 - bx1 < 1:
                 bx2 = bx1 + 1
             if bx2 - bx1 > 8 * u:
                 round_rect(c, bx1, 6 * u, bx2, h - 6 * u, 4 * u, fill=CUT_BAND, outline=CUT_BAND)
             else:
                 c.create_rectangle(bx1, 6 * u, bx2, h - 6 * u, fill=CUT_BAND, width=0)
+            if zoomed:
+                for t in (s, e):
+                    if t0 <= t <= t1:
+                        x = x0 + (t - t0) * sx
+                        c.create_line(x, 4 * u, x, h - 4 * u, fill=CUT, width=max(1, int(u)))
         starts = [s for s, _ in cuts]
         half = h / 2 - 10 * u
         mid = h / 2
-        for i, db in enumerate(self._peaks(n)):
-            t = (i + 0.5) / n * total
+        for i, db in enumerate(self._peaks(n, t0, t1)):
+            t = t0 + (i + 0.5) / n * span
             j = bisect.bisect_right(starts, t) - 1
             cut = j >= 0 and cuts[j][1] > t
             frac = max(0.0, min(1.0, (db - DB_LO) / -DB_LO))
             hh = max(1.0, half * frac ** 1.6)
             x = x0 + (i + 0.5) * pitch
             c.create_line(x, mid - hh, x, mid + hh, fill=CUT if cut else KEPT, width=bw, capstyle="round")
+        if zoomed:   # onde está: o tempo nas pontas e a parte visível numa linha fina embaixo
+            for x, anchor, t in ((x0 + 2 * u, "nw", t0), (x1 - 2 * u, "ne", t1)):
+                c.create_text(x, 5 * u, text=fmt_time(t), anchor=anchor, fill=MUTED, font=(FONT, 7))
+            y = h - 5 * u
+            c.create_line(x0, y, x1, y, fill=_mix(BLOCK, MUTED, 0.3), width=max(2, int(2 * u)), capstyle="round")
+            c.create_line(x0 + (x1 - x0) * t0 / total, y, x0 + (x1 - x0) * t1 / total, y, fill=ACCENT,
+                          width=max(2, int(2 * u)), capstyle="round")

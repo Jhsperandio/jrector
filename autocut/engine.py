@@ -121,9 +121,111 @@ def analyze_levels(info, ffmpeg, progress=None, cancelled=None):
         raise RuntimeError("ffmpeg falhou: " + err.strip())
     if not levels:
         raise RuntimeError("Não foi possível ler o volume do áudio.")
+    levels = Levels(levels)
+    levels.speech = speech_regions(info, ffmpeg, cancelled)
     if progress:
         progress(1.0)
     return levels
+
+
+class Levels(list):
+    """Volumes de 10 ms + .speech: os trechos com fala (detector de voz) ou None se ele não rodou."""
+    speech = None
+
+
+VAD_RATE, VAD_WIN = 16000, 512          # o Silero lê 16 kHz em janelas de 32 ms
+VAD_ON, VAD_OFF = 0.5, 0.35             # entra na fala acima de 0.5, sai abaixo de 0.35
+VAD_CHUNK = VAD_WIN * 1875              # ~60 s de áudio por vez (memória baixa em vídeos longos)
+
+
+def speech_regions(info, ffmpeg, cancelled=None):
+    """Trechos com fala, pelo detector de voz Silero que já vem com o faster-whisper.
+
+    O volume sozinho confunde o fim de uma frase dita baixo (ou a última palavra isolada entre duas pausas) com
+    silêncio; o detector de voz não. Devolve [(início, fim)] em segundos, ou None se o detector não estiver
+    disponível (aí o corte volta a ser só pelo volume, como antes).
+    """
+    try:
+        import numpy as np
+        from faster_whisper.vad import get_vad_model
+        model = get_vad_model()
+    except Exception:  # noqa: BLE001 - sem onnxruntime/modelo: segue só com o volume
+        return None
+    cmd = [ffmpeg, "-v", "error", "-nostdin", "-i", info.path, "-map", "0:a:0", "-vn", "-ac", "1",
+           "-ar", str(VAD_RATE), "-f", "f32le", "-"]
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+    except OSError:
+        return None
+    probs = []
+    try:
+        while True:
+            raw = proc.stdout.read(VAD_CHUNK * 4)
+            if not raw:
+                break
+            audio = np.frombuffer(raw, dtype=np.float32)
+            audio = np.pad(audio, (0, (-len(audio)) % VAD_WIN))
+            probs.append(np.asarray(model(audio)).reshape(-1))
+            if cancelled and cancelled():
+                proc.kill()
+                raise RuntimeError("Análise cancelada.")
+    except RuntimeError:
+        raise
+    except Exception:  # noqa: BLE001 - qualquer falha do detector: só o volume
+        proc.kill()
+        return None
+    proc.wait()
+    if not probs:
+        return None
+    win = VAD_WIN / VAD_RATE
+    out, start, on = [], 0.0, False
+    for i, pr in enumerate(np.concatenate(probs)):
+        if not on and pr >= VAD_ON:
+            on, start = True, i * win
+        elif on and pr < VAD_OFF:
+            on = False
+            out.append([start, i * win])
+    if on:
+        out.append([start, len(np.concatenate(probs)) * win])
+    merged = []
+    for s, e in out:   # respiros de menos de 100 ms dentro da frase continuam fala
+        if merged and s - merged[-1][1] < 0.1:
+            merged[-1][1] = e
+        else:
+            merged.append([s, e])
+    return [(s, e) for s, e in merged if e - s >= 0.06]
+
+
+SPEECH_PRE, SPEECH_POST = 0.25, 0.08   # folga antes/depois da fala que nenhum corte pode invadir (s): o detector
+# de voz percebe o começo da fala com 100–250 ms de atraso, então a folga antes é maior
+SNAP = 0.04           # quanto a ponta do corte pode andar para cair no ponto mais quieto (s)
+
+
+def _outside_speech(silences, speech, pre=SPEECH_PRE, post=SPEECH_POST):
+    """Tira da lista de silêncios tudo o que encosta na fala (com folga): o corte nunca come palavra."""
+    out, j = [], 0
+    for s, e in silences:
+        while j < len(speech) and speech[j][1] + post <= s:
+            j += 1
+        pos, k = s, j
+        while k < len(speech) and speech[k][0] - pre < e:
+            a, b = speech[k][0] - pre, speech[k][1] + post
+            if a > pos:
+                out.append([pos, a])
+            pos = max(pos, b)
+            k += 1
+        if e > pos:
+            out.append([pos, e])
+    return out
+
+
+def _quietest(levels, t0, t1):
+    """Começo da janela de 10 ms mais quieta entre t0 e t1 (onde cortar não estala)."""
+    i0, i1 = max(0, int(round(t0 / STEP))), min(len(levels), int(round(t1 / STEP)))
+    if i1 - i0 < 2:
+        return t0
+    i = min(range(i0, i1), key=lambda k: levels[k])
+    return i * STEP
 
 
 @dataclass
@@ -158,13 +260,18 @@ def detect(levels, p, duration=None):
     if silent:
         raw.append([start * STEP, total])
 
-    # Intervalo entre cortes: trechos de fala curtos demais entre dois silêncios viram parte do corte.
+    # Intervalo entre cortes: trechos curtos demais entre dois silêncios viram parte do corte (estalos, respiros)…
     merged = []
     for s, e in raw:
         if merged and s - merged[-1][1] < p.min_gap:
             merged[-1][1] = e
         else:
             merged.append([s, e])
+    # … mas fala de verdade (detector de voz) nunca: a última palavra de uma frase dita baixo ou isolada entre
+    # duas pausas era engolida pelo corte. Sem o detector, fica como antes (só o volume).
+    speech = getattr(levels, "speech", None)
+    if speech:
+        merged = _outside_speech(merged, speech)
 
     result, margins = [], []
     for s, e in merged:
@@ -173,7 +280,14 @@ def detect(levels, p, duration=None):
         cs = s if s <= 0 else s + p.pad_after
         ce = e if e >= total else e - p.pad_before
         if ce - cs > STEP:
+            # as pontas caem no ponto mais quieto ali perto (dentro do silêncio): sem estalo no corte
+            if cs > 0:
+                cs = _quietest(levels, cs, min(cs + SNAP, ce - STEP))
+            if ce < total:
+                ce = _quietest(levels, max(ce - SNAP, cs + STEP), ce)
             cs, ce = max(0.0, cs), min(total, ce)
+            if ce - cs <= STEP:
+                continue
             result.append((cs, ce))
             if cs > s:
                 margins.append((s, cs))
