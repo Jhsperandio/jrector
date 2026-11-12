@@ -296,6 +296,31 @@ def detect(levels, p, duration=None):
     return result, margins
 
 
+ISLAND_MAX = 0.20     # pedaço mantido mais curto que isso, sem fala, entra no corte (s)
+ISLAND_ANY = 0.06     # pedaço mantido mais curto que isso entra no corte de qualquer jeito (s)
+
+
+def tidy_cuts(cuts, levels, duration):
+    """Limpa a lista final de cortes (silêncios + repetições + erros + versão curta) para a fala não picotar: pedaço
+    mantido muito curto entre dois cortes (resto de pausa, respiração) entra no corte."""
+    # (as pontas ficam onde estão: medido com os tempos de palavra do Whisper, mover a ponta para o "ponto mais
+    # quieto" em volta cortava mais palavras ao meio do que deixar no meio do intervalo entre elas)
+    if not cuts:
+        return cuts
+    speech = getattr(levels, "speech", None) or []
+    out = sorted([s, e] for s, e in cuts if e - s > STEP)
+    merged = []
+    for s, e in out:
+        if merged:
+            gap0, gap1 = merged[-1][1], s
+            talk = sum(max(0.0, min(gap1, b) - max(gap0, a)) for a, b in speech)
+            if gap1 - gap0 <= ISLAND_ANY or (gap1 - gap0 < ISLAND_MAX and talk < 0.05):
+                merged[-1][1] = max(merged[-1][1], e)
+                continue
+        merged.append([s, e])
+    return [(s, e) for s, e in merged]
+
+
 def keep_segments(silences, duration):
     """Complemento dos silêncios: lista de (início, fim, ativo)."""
     segs, pos = [], 0.0

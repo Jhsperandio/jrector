@@ -20,7 +20,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
   - O Autocut completo de antes não aparece mais.
 
 ### Corrigido
-- **Premiere: sem eco nas emendas com crossfade.** O crossfade do Premiere usa um pedaço do que foi cortado, por baixo da emenda; quando ali tinha fala (cortes da versão curta, repetições) ou o corte era mais curto que o crossfade, a fala cortada tocava junto e soava como áudio duplicado. Agora só leva crossfade o corte que tem silêncio de sobra nas duas pontas; os outros entram numa segunda passada, sem crossfade.
+- **Premiere: sem eco nas emendas com crossfade.** O crossfade do Premiere usa um pedaço do que foi cortado, por baixo da emenda; quando ali tinha fala (cortes da versão curta, repetições) ou o corte era mais curto que o crossfade, a fala cortada tocava junto e soava como áudio duplicado. Agora só leva crossfade o corte que tem silêncio de verdade (perto do ruído de fundo, com folga) nas duas pontas; os outros entram numa segunda passada, sem crossfade.
+- **Autocut: sem fala picotada.** Pedaços mantidos muito curtos entre dois cortes (restos de pausa, respiração, menos de 200 ms sem fala ou menos de 60 ms de qualquer coisa) agora entram no corte.
 - **Autocut: o corte não come mais fim (nem começo) de frase.** Além do volume, o Autocut usa o detector de voz que já vem com a transcrição (Silero) e nenhum corte pode passar por cima de fala: antes, a última palavra dita baixo ou isolada entre duas pausas entrava no corte junto com o silêncio. Num vídeo de teste, o ritmo Calmo cortava 20 palavras; agora, nenhuma. As pontas de cada corte caem no ponto mais quieto ali perto, para não estalar. Sem o detector (ou num arquivo sem fala), o corte volta a ser só pelo volume.
 
 ### Adicionado

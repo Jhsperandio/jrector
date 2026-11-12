@@ -1742,7 +1742,18 @@ class App:
         """(cortes que aceitam crossfade, cortes que vão sem). Aceita quem tem silêncio de pelo menos meio crossfade
         nas duas pontas do trecho cortado, e não fica a menos de um crossfade de um corte sem (as transições não
         podem encostar)."""
-        half = xfade_s / 2
+        half = xfade_s / 2 + 0.04   # + folga: respiração e fim de palavra baixo também soam como eco por baixo
+        floors = {}
+
+        def floor_of(entry):
+            """silêncio de verdade: até 6 dB acima do ruído de fundo (e nunca acima do volume mínimo)"""
+            key = id(entry["levels"])
+            if key not in floors:
+                vals = sorted(v for v in entry["levels"] if v > engine.FLOOR_DB + 1)
+                noise = vals[int(len(vals) * 0.10)] if len(vals) > 10 else engine.FLOOR_DB
+                lo = entry["min_db"] if entry.get("min_db") is not None else engine.suggest_thresholds(entry["levels"])[0]
+                floors[key] = min(lo, noise + 6.0)
+            return floors[key]
 
         def where(t, at_end):
             for clip, entry in zip(clips, entries):
@@ -1753,7 +1764,7 @@ class App:
         def quiet(entry, t, direction, limit):
             """quanto tempo de silêncio a partir de t (no arquivo), andando para frente (+1) ou para trás (-1)"""
             levels = entry["levels"]
-            lo = entry["min_db"] if entry.get("min_db") is not None else engine.suggest_thresholds(levels)[0]
+            lo = floor_of(entry)
             i = int(t / engine.STEP) if direction > 0 else int(t / engine.STEP) - 1
             got = 0.0
             while 0 <= i < len(levels) and got < limit and levels[i] < lo:
@@ -2224,6 +2235,7 @@ class App:
         silences = engine.detect(entry["levels"], p, entry["info"].duration)[0]
         cuts = repeats.merge_cuts(silences, self._active_repeats(entry) + self._active_failures(entry) +
                                   (entry.get("ai") or []))   # versão curta com IA (ai_cut)
+        cuts = engine.tidy_cuts(cuts, entry["levels"], entry["info"].duration)
         return engine.keep_segments(cuts, entry["info"].duration)
 
     def _fps_for(self, info):
@@ -2426,7 +2438,8 @@ class App:
         reps = self._active_repeats()
         fails = [f for f in self._active_failures() if f.active]
         entry = self.files[self.current] if 0 <= self.current < len(self.files) else {}
-        self.cuts = repeats.merge_cuts(self.silences, reps + fails + (entry.get("ai") or []))   # + versão curta (IA)
+        self.cuts = engine.tidy_cuts(repeats.merge_cuts(self.silences, reps + fails + (entry.get("ai") or [])),
+                                     self.levels, self.info.duration)   # + versão curta (IA); pontas e ilhas limpas
         total, visible = self._visible()
         self._clamp_view()
         t0, t1 = self.view_start, self.view_start + visible
