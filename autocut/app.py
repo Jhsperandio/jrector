@@ -130,6 +130,18 @@ MODES = [
 EDITOR_NAMES = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
 
 
+def _shifted(ranges, done, fps):
+    """Trechos (segundos da sequência original) depois que a timeline já perdeu `done`: cada um anda para trás o
+    tanto que foi tirado antes dele. Arredonda nos frames como a extensão do Premiere faz."""
+    def snap(t):
+        return round(t * fps) / fps
+    out = []
+    for s, e in ranges:
+        gone = sum(snap(b) - snap(a) for a, b in done if b <= s + 1e-6)
+        out.append([snap(s) - gone, snap(e) - gone])
+    return out
+
+
 def load_config():
     try:
         with open(CONFIG_FILE, encoding="utf-8") as fh:
@@ -1700,11 +1712,88 @@ class App:
                                                                                           in_place=True))))
             return
 
+        # O crossfade do Premiere é centrado na emenda e usa metade da duração de dentro do trecho cortado, de cada
+        # lado. Quando ali tem fala (cortes da versão curta, repetições) ou o trecho é curto demais, o som cortado
+        # toca por baixo da emenda e soa como eco. Então só leva crossfade o corte com silêncio de sobra nas duas
+        # pontas; os outros vão sem.
+        # A ORDEM IMPORTA: primeiro os cortes sem crossfade, por último os com crossfade. A extensão move os
+        # clipes para fechar cada corte mas não move as transições que já estão na trilha: se o crossfade entrasse
+        # antes, a passada seguinte o deixava solto no meio de um clipe (eco e, às vezes, o "Player:55").
+        plain, faded = [], ranges
+        if mode == "remove" and xfade_frames > 0 and (job["xfade"]["audio"] or job["xfade"]["video"]):
+            faded, plain = self._split_for_xfade(clips, entries, ranges, xfade_frames / fps)
+
         def work():
-            result = self.premiere.cut_in_place(job)
+            result = {"ok": True, "ranges": 0, "seconds": 0.0, "transitions": 0}
+            if plain:   # 1) sem crossfade (com o backup, que é feito uma vez só, antes de qualquer corte)
+                result = self.premiere.cut_in_place(dict(job, ranges=plain, xfade=dict(job["xfade"], frames=0)))
+            if result.get("ok") and faded:   # 2) com crossfade, já nos tempos depois da passada 1
+                later = self.premiere.cut_in_place(dict(job, ranges=_shifted(faded, plain, fps),
+                                                        backup=job["backup"] and not plain))
+                if later.get("ok"):
+                    result = dict(later, ranges=result.get("ranges", 0) + later.get("ranges", 0),
+                                  seconds=result.get("seconds", 0.0) + later.get("seconds", 0.0),
+                                  backup=result.get("backup") or later.get("backup") or "")
+                else:
+                    result = dict(later, error=f"{result.get('ranges', 0)} cortes sem crossfade entraram, mas os "
+                                               f"com crossfade não: {later.get('error', '')}")
             self.root.after(0, lambda: self._applied(result, "Premiere", in_place=True))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _split_for_xfade(self, clips, entries, ranges, xfade_s):
+        """(cortes que aceitam crossfade, cortes que vão sem). Aceita quem tem silêncio de pelo menos meio crossfade
+        nas duas pontas do trecho cortado, e não fica a menos de um crossfade de um corte sem (as transições não
+        podem encostar)."""
+        half = xfade_s / 2 + 0.04   # + folga: respiração e fim de palavra baixo também soam como eco por baixo
+        floors = {}
+
+        def floor_of(entry):
+            """silêncio de verdade: até 6 dB acima do ruído de fundo (e nunca acima do volume mínimo)"""
+            key = id(entry["levels"])
+            if key not in floors:
+                vals = sorted(v for v in entry["levels"] if v > engine.FLOOR_DB + 1)
+                noise = vals[int(len(vals) * 0.10)] if len(vals) > 10 else engine.FLOOR_DB
+                lo = entry["min_db"] if entry.get("min_db") is not None else engine.suggest_thresholds(entry["levels"])[0]
+                floors[key] = min(lo, noise + 6.0)
+            return floors[key]
+
+        def where(t, at_end):
+            for clip, entry in zip(clips, entries):
+                if (clip["start"] < t <= clip["end"]) if at_end else (clip["start"] <= t < clip["end"]):
+                    return entry, t - clip["start"] + clip["in"]
+            return None, None
+
+        def quiet(entry, t, direction, limit):
+            """quanto tempo de silêncio a partir de t (no arquivo), andando para frente (+1) ou para trás (-1)"""
+            levels = entry["levels"]
+            lo = floor_of(entry)
+            i = int(t / engine.STEP) if direction > 0 else int(t / engine.STEP) - 1
+            got = 0.0
+            while 0 <= i < len(levels) and got < limit and levels[i] < lo:
+                got += engine.STEP
+                i += direction
+            return got
+
+        ok = []
+        for s, e in ranges:
+            ea, ta = where(s, False)
+            eb, tb = where(e, True)
+            fine = (e - s >= xfade_s and ea is not None and eb is not None
+                    and quiet(ea, ta, +1, half) >= half - 1e-6 and quiet(eb, tb, -1, half) >= half - 1e-6)
+            ok.append(fine)
+        changed = True
+        while changed:   # vizinho sem crossfade perto demais: este também vai sem
+            changed = False
+            for k in range(len(ranges)):
+                if not ok[k]:
+                    continue
+                for j in (k - 1, k + 1):
+                    if 0 <= j < len(ranges) and not ok[j]:
+                        gap = ranges[k][0] - ranges[j][1] if j < k else ranges[j][0] - ranges[k][1]
+                        if gap < xfade_s:
+                            ok[k], changed = False, True
+        return [r for r, f in zip(ranges, ok) if f], [r for r, f in zip(ranges, ok) if not f]
 
     def _applied(self, result, app_name, in_place=False):
         self._link_busy = False
@@ -2147,7 +2236,9 @@ class App:
                 lo, hi = engine.suggest_thresholds(entry["levels"]) if self.auto_threshold.get() else (p.min_db, p.max_db)
             p.min_db, p.max_db = lo, hi
         silences = engine.detect(entry["levels"], p, entry["info"].duration)[0]
-        cuts = repeats.merge_cuts(silences, self._active_repeats(entry) + self._active_failures(entry))
+        cuts = repeats.merge_cuts(silences, self._active_repeats(entry) + self._active_failures(entry) +
+                                  (entry.get("ai") or []))   # versão curta com IA (ai_cut)
+        cuts = engine.tidy_cuts(cuts, entry["levels"], entry["info"].duration)
         return engine.keep_segments(cuts, entry["info"].duration)
 
     def _fps_for(self, info):
@@ -2349,7 +2440,9 @@ class App:
             self._detect_key = key
         reps = self._active_repeats()
         fails = [f for f in self._active_failures() if f.active]
-        self.cuts = repeats.merge_cuts(self.silences, reps + fails)
+        entry = self.files[self.current] if 0 <= self.current < len(self.files) else {}
+        self.cuts = engine.tidy_cuts(repeats.merge_cuts(self.silences, reps + fails + (entry.get("ai") or [])),
+                                     self.levels, self.info.duration)   # + versão curta (IA); pontas e ilhas limpas
         total, visible = self._visible()
         self._clamp_view()
         t0, t1 = self.view_start, self.view_start + visible

@@ -503,13 +503,24 @@ class Gallery:
         self._watching = True
         project_dir = self.project_dir
 
+        # Ler as pastas do painel de projeto é um comando no Premiere (que ainda relê o script da extensão): a
+        # cada 2 s ele chegava no meio das edições e o Premiere travava ao remover algo da timeline. Agora só com
+        # a Galeria aberta (a cada 5 s) ou, fechada, a cada 30 s (o Finder também usa os presets do projeto).
+        now = time.monotonic()
+        visible = getattr(self.host, "current", None) == "gallery"
+        fetch = now - getattr(self, "_tree_at", 0.0) >= (5 if visible else 30) or project_dir != getattr(
+            self, "_tree_dir", None)
+        if fetch:
+            self._tree_at, self._tree_dir = now, project_dir
+
         def work():   # varrer as pastas (o projeto pode estar no Google Drive) não pode travar a tela
             try:
                 sig = signature(project_dir)
             except Exception:  # noqa: BLE001
                 sig = self._sig
             try:
-                self._fetch_tree()
+                if fetch:
+                    self._fetch_tree()
             except Exception:  # noqa: BLE001 - o Premiere pode estar ocupado
                 pass
 

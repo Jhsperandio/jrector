@@ -1,5 +1,6 @@
 # Python 3.13 (Windows). Versões usadas no build publicado.
 # Não volte para o 3.12: a API de scripts do DaVinci Resolve 20.3 (fusionscript.dll) derruba o Python 3.12.
+anthropic==1.17.0     # versão curta com IA (Autocut)
 av==19.0.2
 ctranslate2==4.8.3
 faster-whisper==1.2.1

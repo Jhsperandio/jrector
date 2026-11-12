@@ -127,7 +127,8 @@ class Color:
         self.btn_copy.pack(side="right")
         make_button(acts, "Só exportar o LUT", lambda: self.copy_color(premiere=False)).pack(side="right", padx=8)
 
-    def _render(self):
+    def _render(self, keep=None):
+        """keep: id do clipe que continua escolhido (a tela mínima atualiza a lista sem mudar a escolha)"""
         self.listbox.delete(0, "end")
         pick = None
         for i, c in enumerate(self.clips):
@@ -135,6 +136,8 @@ class Color:
             self.listbox.insert("end", f"  {c['tc']}   V{c['track']}   {c['name']}{mark}")
             if c["current"] and pick is None:
                 pick = i
+        if keep is not None:
+            pick = next((i for i, c in enumerate(self.clips) if c["id"] == keep), pick)
         if self.clips:
             self.listbox.selection_set(pick or 0)
             self.listbox.see(pick or 0)

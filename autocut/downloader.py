@@ -143,6 +143,8 @@ class Item:
         self.message = "Na fila"
         self.cancel = False
         self.section = None        # (início, fim) em segundos: baixa só esse trecho
+        self.quality = None        # qualidade só deste item (None = a escolhida na tela)
+        self.h264 = None           # garantir H.264 só deste item (None = o interruptor da tela)
         self.widgets = {}
 
     def section_text(self):
@@ -1050,7 +1052,7 @@ class Downloader:
         item.channel = info.get("channel") or info.get("uploader") or ""
         item.duration = info.get("duration") or 0
         item.thumb_url = info.get("thumbnail") or ""
-        quality = self.quality.get()
+        quality = item.quality or self.quality.get()
         qlabel = dict(ytdl.QUALITIES)[quality]
         parts = (item.channel, fmt_duration(item.duration), qlabel, item.section_text())
         self.ui(item, title=item.title, meta=" · ".join(x for x in parts if x))
@@ -1094,12 +1096,13 @@ class Downloader:
                 item.state = "merge"
                 self.ui(item, progress=0.92, message="Juntando vídeo e áudio…")
 
-        path, _ = ytdl.download(item.url, self.target_folder()[0], quality, ffmpeg, prefer_h264=self.h264.get(),
+        h264 = self.h264.get() if item.h264 is None else item.h264
+        path, _ = ytdl.download(item.url, self.target_folder()[0], quality, ffmpeg, prefer_h264=h264,
                                 progress=progress, cancelled=lambda: item.cancel)
         item.path = path
         ytdl.wait_file(path)
 
-        if quality != "audio" and self.h264.get():
+        if quality != "audio" and h264:
             vcodec, _, _ = ytdl.probe_codecs(path, ffprobe)
             if vcodec and vcodec != "h264":
                 item.state = "convert"

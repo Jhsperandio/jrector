@@ -1,4 +1,10 @@
-"""Jrector: Autocut, Downloader, Finder e CapMarker numa janela só, com abas, rodando em segundo plano nos ícones ocultos."""
+"""Jrector: Autocut, Color, SpeedRamp e Downloader numa janela estreita, com navegação só por ícones; o Finder, a
+Galeria e o CapMarker ficam na engrenagem. Roda em segundo plano nos ícones ocultos.
+
+Cada ferramenta tem duas telas: a mínima (min_*.py, a que aparece nos ícones) e a completa de antes (App, Color,
+Ramp, Downloader), que continua montada por baixo e faz o trabalho; a mínima só chama os métodos dela. As completas nunca
+aparecem.
+"""
 import ctypes
 import json
 import os
@@ -8,18 +14,32 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from . import finder, i18n, paths, settings, tray, updater
+from . import finder, i18n, paths, settings, tray, ui_min, updater
 from .capmarker import CapMarker
 from .ramp import Ramp
 from .color import Color
 from .gallery import Gallery
-from .app import (G, ON_FG, ACCENT, ACCENT_HOVER, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
+from .app import (G, ON_FG, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
                   THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
 from .downloader import Downloader, ProgressBar
+from .min_color import MinColor
+from .min_cut import MinCut
+from .min_capmarker import MinCapMarker
+from .min_download import MinDownload
+from .min_gallery import MinGallery
+from .min_ramp import MinRamp
+from .min_settings import MinSettings
 from .version import VERSION
 
 STATE_FILE = os.path.join(paths.DATA_DIR, "jrector.json")
-TABS = (("cut", "✂  Autocut"), ("download", "↓  Downloader"), ("effects", "✦  Finder"), ("chapters", "⚑  CapMarker"), ("ramp", "∿  SpeedRamp"), ("gallery", "▦  Galeria"), ("color", "◐  Color"))
+# barra de cima: só ícones (o nome aparece passando o mouse)
+NAV = (("cut", "cut", "Autocut"), ("color", "color", "Color"), ("ramp", "ramp", "SpeedRamp"),
+       ("download", "download", "Downloader"), ("gallery", "gallery", "Galeria"), ("chapters", "flag", "CapMarker"))
+MINIMAL = ("cut", "color", "ramp", "download", "gallery", "chapters", "settings")   # as telas (coluna estreita)
+# as telas completas de antes: ficam escondidas fazendo o trabalho, nunca aparecem
+HIDDEN = ("cut_full", "color_full", "ramp_full", "download_full", "finder_full", "gallery_full", "chapters_full")
+EDITOR_SHORT = {"premiere": "Pr", "resolve": "Dv", "filmcraft": "Fc"}
+EDITOR_NAME = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
 CLOSE_HOVER = "#c42b1c"
 
 user32 = ctypes.windll.user32
@@ -54,61 +74,70 @@ class Jrector:
             root.iconbitmap(default=os.path.join(ASSETS, "icon.ico"))
         except tk.TclError:
             pass
-        k = settings.scale_factor()   # tamanho da interface: as fontes já crescem pelo tk scaling, a janela acompanha
-        h = min(int(1010 * k), root.winfo_screenheight() - 80)
-        root.geometry(f"{int(720 * k)}x{h}+40+10")
-        root.minsize(int(680 * k), min(int(720 * k), root.winfo_screenheight() - 80))
+        u = ui_min.unit(root)   # DPI x tamanho da interface (as fontes já crescem pelo tk scaling)
+        root.geometry(f"{int(380 * u)}x{int(660 * u)}+40+10")
         if THEME["alpha"] < 1:   # Liquid Glass: janela levemente transparente
             root.attributes("-alpha", THEME["alpha"])
 
         # barra de título própria: arrasta pela faixa de cima; só minimizar e fechar
         root.configure(highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
-        title = tk.Frame(root, bg=BG, height=30)
+        title = tk.Frame(root, bg=BG, height=26)
         title.pack(fill="x")
         for text, cmd, hover in (("✕", self.hide, CLOSE_HOVER), ("—", self.minimize, CARD)):
-            b = tk.Label(title, text=text, bg=BG, fg=MUTED, font=(FONT, 10), width=5, cursor="hand2")
+            b = tk.Label(title, text=text, bg=BG, fg=MUTED, font=(FONT, 9), width=4, cursor="hand2")
             b.pack(side="right", fill="y")
             b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white" if h == CLOSE_HOVER else TEXT))
             b.bind("<Leave>", lambda e, w=b: w.config(bg=BG, fg=MUTED))
             b.bind("<ButtonRelease-1>", lambda e, c=cmd: c())
         credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg=G("#5a5a5a"), font=(FONT, 8))
         credit.pack(side="left", padx=12)
+
+        # cabeçalho: nome, os quatro ícones, a engrenagem e a conexão (Pr verde / vermelho)
         top = tk.Frame(root, bg=BG)
-        top.pack(fill="x", padx=16, pady=(0, 0))
-        drag = [title, top, credit]
-        try:
-            self.logo = tk.PhotoImage(file=os.path.join(ASSETS, "logo_40.png"))
-            drag.append(tk.Label(top, image=self.logo, bg=BG))
-            drag[-1].pack(side="left", padx=(0, 8))
-        except tk.TclError:
-            pass
-        drag.append(tk.Label(top, text="Jrector", bg=BG, fg=TEXT, font=(FONT, 18, "bold")))
-        drag[-1].pack(side="left")
-        for w in drag:
+        top.pack(fill="x", padx=int(16 * u), pady=(0, int(10 * u)))
+        name = tk.Label(top, text="Jrector", bg=BG, fg=TEXT, font=(FONT, 13, "bold"))
+        name.pack(side="left", padx=(0, int(10 * u)))
+        for w in (title, top, credit, name):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
-        for w in drag[3:]:   # botão direito na logo (ou no nome): configurações
-            w.bind("<Button-3>", lambda e: SettingsDialog(self))
-        bar = RoundFrame(top, CARD, radius=14, padx=3, pady=3)
-        bar.pack(side="left", fill="x", expand=True, padx=(16, 0))
-        self.tab_buttons, self.pages = {}, {}
-        for col, (key, label) in enumerate(TABS):
-            bar.inner.columnconfigure(col, weight=1)   # cada aba do tamanho do nome (com 7, iguais cortava os nomes)
-            b = make_button(bar.inner, label, lambda k=key: self.show(k), small=True)
-            b.grid(row=0, column=col, sticky="ew", padx=1)
-            self.tab_buttons[key] = b
-            self.pages[key] = tk.Frame(root, bg=BG)
+        name.bind("<Button-3>", lambda e: SettingsDialog(self))
+        self.status = ui_min.StatusPill(top)
+        self.status.pack(side="right", padx=(int(10 * u), 0))
+        nav = tk.Frame(top, bg=BG)
+        nav.pack(side="left")
+        self.tiles = {}
+        for key, glyph, tip in NAV:
+            t = ui_min.IconTile(nav, glyph, tip, lambda k=key: self.show(k), size=(32, 30), glyph_size=11)
+            t.pack(side="left", padx=(0, int(4 * u)))
+            self.tiles[key] = t
+        self.tiles["settings"] = ui_min.IconTile(nav, "settings", "Configurações e Finder",
+                                                 lambda: self.show("settings"), size=(32, 30), glyph_size=11)
+        self.tiles["settings"].pack(side="left")
 
-        # as três funções, cada uma na sua aba
-        self.cut = App(root, parent=self.pages["cut"], host=self)
-        self.download = Downloader(root, parent=self.pages["download"], host=self)
-        self.effects = finder.Finder(root, parent=self.pages["effects"], host=self)
-        self.chapters = CapMarker(root, self.pages["chapters"], self)
-        self.ramp = Ramp(root, self.pages["ramp"], self)
-        self.gallery = Gallery(root, self.pages["gallery"], self)
-        self.color = Color(root, self.pages["color"], self)
+        # as telas completas de antes: fazem o trabalho por baixo das mínimas
+        self.pages = {key: tk.Frame(root, bg=BG) for key in MINIMAL + HIDDEN}
+        self.cut = App(root, parent=self.pages["cut_full"], host=self)
+        self.download = Downloader(root, parent=self.pages["download_full"], host=self)
+        self.effects = finder.Finder(root, parent=self.pages["finder_full"], host=self)
+        self.chapters = CapMarker(root, self.pages["chapters_full"], self)
+        self.ramp = Ramp(root, self.pages["ramp_full"], self)
+        self.gallery = Gallery(root, self.pages["gallery_full"], self)
+        self.color = Color(root, self.pages["color_full"], self)
         self.effects._rebuild_items()   # presets da Galeria entram no buscador e nos atalhos
+        # as mínimas
+        self.screens = {"cut": MinCut(self.pages["cut"], self), "color": MinColor(self.pages["color"], self),
+                        "ramp": MinRamp(self.pages["ramp"], self), "download": MinDownload(self.pages["download"], self),
+                        "gallery": MinGallery(self.pages["gallery"], self),
+                        "chapters": MinCapMarker(self.pages["chapters"], self),
+                        "settings": MinSettings(self.pages["settings"], self)}
+        root.update_idletasks()
+        self.min_w = max([self.pages[k].winfo_reqwidth() for k in MINIMAL] +
+                         [top.winfo_reqwidth() + int(32 * u), int(360 * u)])
+        self.min_h = int(560 * u)
+        root.minsize(self.min_w, self.min_h)
+        root.geometry(f"{self.min_w}x{max(self.min_h, int(660 * u))}")
         self._migrate_startup()
+        self._status_tick()
 
         self.current = None
         self.show(self.state.get("tab", "cut"))
@@ -118,12 +147,12 @@ class Jrector:
             ("Abrir o Jrector", lambda: root.after(0, self.show_window)),
             None,
             ("Autocut", lambda: root.after(0, lambda: self.show_window("cut"))),
+            ("Color", lambda: root.after(0, lambda: self.show_window("color"))),
+            ("SpeedRamp", lambda: root.after(0, lambda: self.show_window("ramp"))),
             ("Downloader", lambda: root.after(0, lambda: self.show_window("download"))),
             ("Finder", lambda: root.after(0, lambda: self.show_window("effects"))),
-            ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
-            ("SpeedRamp", lambda: root.after(0, lambda: self.show_window("ramp"))),
             ("Galeria", lambda: root.after(0, lambda: self.show_window("gallery"))),
-            ("Color", lambda: root.after(0, lambda: self.show_window("color"))),
+            ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
             ("Buscar efeito  (" + self.effects.hotkey_combo["label"] + ")",
              lambda: root.after(0, self.effects.show_popup)),
             None,
@@ -182,21 +211,36 @@ class Jrector:
 
     def _resize_move(self, e):
         x, y, w, h = self._resize
-        self.root.geometry(f"{max(680, w + e.x_root - x)}x{max(720, h + e.y_root - y)}")
+        lo = self.root.minsize()
+        self.root.geometry(f"{max(lo[0], w + e.x_root - x)}x{max(lo[1], h + e.y_root - y)}")
 
     def show(self, key):
-        if key not in self.pages:
+        key = {"effects": "settings", "finder": "settings"}.get(key, key)   # a aba Finder de antes é a engrenagem
+        key = key.replace("_full", "")
+        if key not in self.screens:
             key = "cut"
         if key == self.current:
             return
-        for k, page in self.pages.items():
+        for page in self.pages.values():
             page.pack_forget()
-            active = k == key
-            self.tab_buttons[k].set_colors(TAB_ON if active else CARD, ON_FG if active else MUTED,
-                                           hover=TAB_ON_HOVER if active else BORDER)
+        for k, tile in self.tiles.items():
+            tile.set_on(k == key)
         self.pages[key].pack(fill="both", expand=True)
         self.current = key
         self.state["tab"] = key
+        hook = getattr(self.screens[key], "on_show", None)
+        if hook:
+            hook()
+
+    def _status_tick(self):
+        """"Pr" verde quando o Autocut vê um editor; vermelho quando não."""
+        self.root.after(1500, self._status_tick)
+        state = getattr(self.cut, "link_state", None)
+        if state:
+            app = state.get("app", "premiere")
+            self.status.set(EDITOR_SHORT.get(app, "Pr"), True, tr("Conectado ao ") + EDITOR_NAME.get(app, "Premiere"))
+        else:
+            self.status.set("Pr", False, tr("Nenhum editor conectado (abra o Premiere, o DaVinci ou o FilmCraft)"))
 
     def show_window(self, tab=None):
         if tab:
@@ -492,6 +536,11 @@ class SettingsDialog:
         self._segment(f, "IDIOMA", "lang", list(settings.LANGS))
         self._themes(f)
         self._segment(f, "TAMANHO DA INTERFACE", "scale", [(k, name) for k, name, _ in settings.SCALES])
+        start = tk.Frame(f, bg=BG)   # (antes ficava na aba Finder, que virou a engrenagem)
+        start.pack(fill="x", pady=(16, 0))
+        ui_min.Switch(start, app.effects.startup, command=app.effects._toggle_startup).pack(side="left")
+        tk.Label(start, text=tr("Iniciar o Jrector junto com o Windows"), bg=BG, fg=TEXT,
+                 font=(FONT, 10)).pack(side="left", padx=8)
 
         self.note = tk.Label(f, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=440)
         self.note.pack(fill="x", pady=(16, 0))

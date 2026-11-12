@@ -4,6 +4,30 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Mudado
+- **Visual minimalista numa coluna de 360 px.** A barra de cima tem só ícones (Autocut, Color, SpeedRamp, Downloader e a engrenagem; o nome aparece passando o mouse) e um "Pr" verde ou vermelho com a conexão. Cada tela tem um só botão azul, embaixo:
+  - **Autocut:** o arquivo, a onda com os cortes em vermelho, um controle de intensidade (Leve → Forte, os cinco ritmos de antes), a margem antes e depois da fala (0 a 500 ms), Original/Final/Removido e "Aplicar no Premiere". O corte de repetições e de erros de fala saiu.
+  - **Color:** os clipes do DaVinci em miniaturas, a comparação com a cor × o Premiere agora (arraste a linha), "Copiar cor" e um botão redondo para só exportar o LUT.
+  - **SpeedRamp:** a curva grande, cinco curvas em ícones (linear, entrada, suave, saída, elástico), a força e "Aplicar no trecho".
+  - **Downloader:** o link, o cartão do vídeo, Vídeo / Só áudio / Trecho, o progresso e "Baixar para o Premiere".
+  - **Autocut:** também tem o crossfade (desligado, só no áudio, ou no áudio e no vídeo). Ligado, aparecem o slider da duração (20 a 1000 ms) e um exemplo da emenda entre dois clipes, com o fade do tamanho escolhido.
+  - **SpeedRamp:** as alças da curva se arrastam à mão.
+  - **Downloader:** o Trecho abre a prévia do vídeo com a barra de início e fim, tocar o trecho, "Início aqui" e "Fim aqui".
+  - **Galeria:** busca, categorias, modo de inserir em ícones, grade de presets, o trecho de cada preset com o ponto de início (arraste) e "Inserir".
+  - **CapMarker:** a sequência, a copy (opcional), os capítulos (clique para renomear) e "Marcar capítulos no Premiere".
+  - **Engrenagem:** o Finder como configuração (ligar, atalho da busca, teclas para presets). Idioma/tema/tamanho, iniciar com o Windows, pasta de dados e atualizações ficam no menu do ícone perto do relógio.
+  - **Busca do Finder:** cartão arredondado com a lupa, linhas com ícone, a escolhida em azul e a tecla do preset à direita.
+  - O Autocut completo de antes não aparece mais.
+
+### Corrigido
+- **Premiere: sem eco nas emendas com crossfade.** O crossfade do Premiere usa um pedaço do que foi cortado, por baixo da emenda; quando ali tinha fala (cortes da versão curta, repetições) ou o corte era mais curto que o crossfade, a fala cortada tocava junto e soava como áudio duplicado. Agora só leva crossfade o corte que tem silêncio de verdade (perto do ruído de fundo, com folga) nas duas pontas; os outros vão sem. Os cortes sem crossfade entram primeiro e os com crossfade por último: a extensão move os clipes mas não as transições, e na ordem inversa os crossfades ficavam soltos no meio dos clipes (eco e o erro "Player:55" do Premiere).
+- **Autocut: sem fala picotada.** Pedaços mantidos muito curtos entre dois cortes (restos de pausa, respiração, menos de 200 ms sem fala ou menos de 60 ms de qualquer coisa) agora entram no corte.
+- **Autocut: o corte não come mais fim (nem começo) de frase.** Além do volume, o Autocut usa o detector de voz que já vem com a transcrição (Silero) e nenhum corte pode passar por cima de fala: antes, a última palavra dita baixo ou isolada entre duas pausas entrava no corte junto com o silêncio. Num vídeo de teste, o ritmo Calmo cortava 20 palavras; agora, nenhuma. As pontas de cada corte caem no ponto mais quieto ali perto, para não estalar. Sem o detector (ou num arquivo sem fala), o corte volta a ser só pelo volume.
+
+### Adicionado
+- **Autocut: versão curta com IA.** Em "Versão curta com IA", escolha a duração final (20% a 95% do vídeo já sem os silêncios) e, se quiser, o objetivo ("tire as partes técnicas", "mantenha só as dicas"). O Claude (Opus 5.5) lê a transcrição frase a frase e escolhe o que tirar sem mudar a ordem; os trechos aparecem em roxo na onda, com o motivo, e dá para ligar/desligar ou descartar antes de aplicar. Precisa de uma chave da API do Claude (console.anthropic.com), guardada criptografada pelo Windows neste computador; cada versão curta custa centavos de dólar.
+- **Autocut: zoom na onda.** Roda do mouse aproxima no ponto do mouse, arrastar (ou segurar a rodinha e arrastar) anda pela onda, Shift + roda anda para os lados e duplo clique volta a mostrar tudo. Ouvindo o resultado, um marcador com o tempo mostra o trecho que está tocando, e com zoom a onda acompanha. Com zoom, cada corte tem a borda marcada em vermelho e as pontas mostram o tempo.
+
 ## [3.11.0] - 2026-11-02
 
 ### Mudado
