@@ -130,6 +130,18 @@ MODES = [
 EDITOR_NAMES = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
 
 
+def _shifted(ranges, done, fps):
+    """Trechos (segundos da sequência original) depois que a timeline já perdeu `done`: cada um anda para trás o
+    tanto que foi tirado antes dele. Arredonda nos frames como a extensão do Premiere faz."""
+    def snap(t):
+        return round(t * fps) / fps
+    out = []
+    for s, e in ranges:
+        gone = sum(snap(b) - snap(a) for a, b in done if b <= s + 1e-6)
+        out.append([snap(s) - gone, snap(e) - gone])
+    return out
+
+
 def load_config():
     try:
         with open(CONFIG_FILE, encoding="utf-8") as fh:
@@ -1700,11 +1712,74 @@ class App:
                                                                                           in_place=True))))
             return
 
+        # O crossfade do Premiere é centrado na emenda e usa metade da duração de dentro do trecho cortado, de cada
+        # lado. Quando ali tem fala (cortes da versão curta, repetições) ou o trecho é curto demais, o som cortado
+        # toca por baixo da emenda e soa como eco. Então: primeiro os cortes com silêncio de sobra nas duas pontas,
+        # com crossfade; depois os outros, sem crossfade (tempos já descontando o que a primeira passada tirou).
+        first, second = ranges, []
+        if mode == "remove" and xfade_frames > 0 and (job["xfade"]["audio"] or job["xfade"]["video"]):
+            first, second = self._split_for_xfade(clips, entries, ranges, xfade_frames / fps)
+
         def work():
-            result = self.premiere.cut_in_place(job)
+            result = self.premiere.cut_in_place(dict(job, ranges=first)) if first else {"ok": True, "ranges": 0,
+                                                                                         "seconds": 0.0}
+            if result.get("ok") and second:
+                later = self.premiere.cut_in_place(dict(job, ranges=_shifted(second, first, fps), backup=False,
+                                                        xfade=dict(job["xfade"], frames=0)))
+                if later.get("ok"):
+                    result = dict(later, ranges=result.get("ranges", 0) + later.get("ranges", 0),
+                                  seconds=result.get("seconds", 0.0) + later.get("seconds", 0.0),
+                                  transitions=result.get("transitions", 0), backup=result.get("backup") or "",
+                                  transitionError=result.get("transitionError", ""))
+                else:
+                    result = dict(later, error=f"{result.get('ranges', 0)} cortes com crossfade entraram, mas os "
+                                               f"outros não: {later.get('error', '')}")
             self.root.after(0, lambda: self._applied(result, "Premiere", in_place=True))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _split_for_xfade(self, clips, entries, ranges, xfade_s):
+        """(cortes que aceitam crossfade, cortes que vão sem). Aceita quem tem silêncio de pelo menos meio crossfade
+        nas duas pontas do trecho cortado, e não fica a menos de um crossfade de um corte sem (as transições não
+        podem encostar)."""
+        half = xfade_s / 2
+
+        def where(t, at_end):
+            for clip, entry in zip(clips, entries):
+                if (clip["start"] < t <= clip["end"]) if at_end else (clip["start"] <= t < clip["end"]):
+                    return entry, t - clip["start"] + clip["in"]
+            return None, None
+
+        def quiet(entry, t, direction, limit):
+            """quanto tempo de silêncio a partir de t (no arquivo), andando para frente (+1) ou para trás (-1)"""
+            levels = entry["levels"]
+            lo = entry["min_db"] if entry.get("min_db") is not None else engine.suggest_thresholds(levels)[0]
+            i = int(t / engine.STEP) if direction > 0 else int(t / engine.STEP) - 1
+            got = 0.0
+            while 0 <= i < len(levels) and got < limit and levels[i] < lo:
+                got += engine.STEP
+                i += direction
+            return got
+
+        ok = []
+        for s, e in ranges:
+            ea, ta = where(s, False)
+            eb, tb = where(e, True)
+            fine = (e - s >= xfade_s and ea is not None and eb is not None
+                    and quiet(ea, ta, +1, half) >= half - 1e-6 and quiet(eb, tb, -1, half) >= half - 1e-6)
+            ok.append(fine)
+        changed = True
+        while changed:   # vizinho sem crossfade perto demais: este também vai sem
+            changed = False
+            for k in range(len(ranges)):
+                if not ok[k]:
+                    continue
+                for j in (k - 1, k + 1):
+                    if 0 <= j < len(ranges) and not ok[j]:
+                        gap = ranges[k][0] - ranges[j][1] if j < k else ranges[j][0] - ranges[k][1]
+                        if gap < xfade_s:
+                            ok[k], changed = False, True
+        return [r for r, f in zip(ranges, ok) if f], [r for r, f in zip(ranges, ok) if not f]
 
     def _applied(self, result, app_name, in_place=False):
         self._link_busy = False
