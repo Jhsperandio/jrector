@@ -41,7 +41,6 @@ class MinCut:
         self._drop_job = None
         self._msg = ""               # aviso curto acima do botão (vazio = nenhum)
         self._was_busy = False
-        self._was_analyzing = False
         self._name_sig = None
 
         pad = px(parent, 16)
@@ -93,15 +92,29 @@ class MinCut:
         icon_slider(body, self.level, 0, len(LEVELS) - 1, 1, "light", "strong", BG, left_tip="Leve",
                     right_tip="Forte").pack(fill="x", pady=(px(parent, 18), 0))
 
-        # 4. repetições e erros de fala (as mesmas variáveis do Autocut: os dois lados ficam iguais)
-        sw = tk.Frame(body, bg=BG)
-        sw.pack(fill="x", pady=(px(parent, 16), 0))
-        sw.columnconfigure(0, weight=1, uniform="sw")
-        sw.columnconfigure(1, weight=1, uniform="sw")
-        switch_row(sw, self.app.rep_on, "repeat", "Repetições", BG,
-                   command=lambda: self._switched(self.app.rep_on)).grid(row=0, column=0, sticky="w")
-        switch_row(sw, self.app.fail_on, "speech", "Erros de fala", BG,
-                   command=lambda: self._switched(self.app.fail_on)).grid(row=0, column=1, sticky="w")
+        # (repetições e erros de fala não existem mais nesta tela: ficam desligados por dentro)
+        self.app.rep_on.set(False)
+        self.app.fail_on.set(False)
+
+        # 4. margens: quanto do silêncio fica antes de a fala recomeçar e depois de ela terminar (ms do Autocut)
+        mg = tk.Frame(body, bg=BG)
+        mg.pack(fill="x", pady=(px(parent, 16), 0))
+        mg.columnconfigure(0, weight=1, uniform="mg")
+        mg.columnconfigure(1, weight=1, uniform="mg")
+        self.margin_labels = {}
+        for col, (key, title) in enumerate((("pad_before", "Margem antes da fala"),
+                                            ("pad_after", "Margem depois da fala"))):
+            cell = tk.Frame(mg, bg=BG)
+            cell.grid(row=0, column=col, sticky="ew", padx=(0, px(parent, 8)) if col == 0 else (px(parent, 8), 0))
+            head_row = tk.Frame(cell, bg=BG)
+            head_row.pack(fill="x")
+            ui_min.caption(head_row, title, BG).pack(side="left")
+            lbl = tk.Label(head_row, text="", bg=BG, fg=TEXT, font=(FONT, 9, "bold"))
+            lbl.pack(side="right")
+            self.margin_labels[key] = lbl
+            ui_min.MinSlider(cell, self.app.ms[key], 0, 500, 10, BG).pack(fill="x", pady=(px(parent, 2), 0))
+            self.app.ms[key].trace_add("write", lambda *_, k=key: self._paint_margin(k))
+            self._paint_margin(key)
 
         # 4b. crossfade nos cortes (a variável do Autocut: none / audio / both; a duração fica a de antes)
         xf = tk.Frame(body, bg=BG)
@@ -283,11 +296,12 @@ class MinCut:
         cur = tuple(self.app.ms[k].get().strip() for k in TIME_FIELDS)
         return any(cur == tuple(str(v) for v in PRESETS[n]) for n in LEVELS)
 
-    def _switched(self, var):
-        self.app.schedule_update()
-        # repetições e erros de fala saem da transcrição: ligar sem ela ainda feita já transcreve
-        if var.get():
-            self._transcribe_if_needed()
+    def _paint_margin(self, key):
+        try:
+            ms = int(float(str(self.app.ms[key].get()).replace(",", ".")))
+        except ValueError:
+            ms = 0
+        self.margin_labels[key].config(text=f"{ms} ms")
 
     # ---------- versão curta com IA ----------
     def _build_ai(self, body, parent):
@@ -299,7 +313,7 @@ class MinCut:
         self._has_key = None
         wrap = tk.Frame(body, bg=BG)
         wrap.pack(fill="x", pady=(p(12), 0))
-        self.ai_btn = PillButton(wrap, "Versão curta", self._ai_toggle, glyph=AI_GLYPH, height=34, size=10)
+        self.ai_btn = PillButton(wrap, "Versão curta com IA", self._ai_toggle, glyph=AI_GLYPH, height=34, size=10)
         self.ai_btn.pack(fill="x")
         self.ai_panel = panel = tk.Frame(wrap, bg=BG)
 
@@ -311,18 +325,8 @@ class MinCut:
         ui_min.MinSlider(panel, self.ai_target, 0.2, 0.95, 0.05, BG).pack(fill="x", pady=(p(2), 0))
         self.ai_target.trace_add("write", lambda *_: self._paint_ai())
 
-        # quem escolhe as frases: o resumo automático (offline, grátis) ou o Claude (API, com chave)
-        self.ai_mode = "claude" if ai_cut.load_key() else "offline"   # com chave salva, o Claude
-        modes = tk.Frame(panel, bg=BG)
-        modes.pack(fill="x", pady=(p(8), 0))
-        self.ai_tags = {}
-        for key, text, glyph in (("offline", "Offline (grátis)", "\uE945"), ("claude", "Claude (API)", AI_GLYPH)):
-            tag = ui_min.PillTag(modes, text, glyph, lambda k=key: self._ai_set_mode(k), height=26)
-            tag.pack(side="left", padx=(0, p(6)))
-            self.ai_tags[key] = tag
-
         self.ai_goal = self._pill_entry(panel, "O que manter ou tirar (opcional)")
-        self.ai_goal_pack = dict(fill="x", pady=(p(8), 0))
+        self.ai_goal_box.pack(fill="x", pady=(p(8), 0))
 
         self.ai_key_row = tk.Frame(panel, bg=BG)   # só aparece sem chave salva
         self.ai_key = self._pill_entry(self.ai_key_row, "Chave da API do Claude (sk-ant-…)", secret=True)
@@ -392,11 +396,6 @@ class MinCut:
             self.xf_more.pack_forget()
         self._paint_ai()
 
-    def _ai_set_mode(self, mode):
-        self.ai_mode = mode
-        self._ai_status = ("", MUTED)
-        self._paint_ai()
-
     def _ai_save_key(self):
         key = self._entry_text(self.ai_key)
         if not key.startswith("sk-ant-"):
@@ -427,9 +426,8 @@ class MinCut:
                 self._ai_status = (tr("Abra um vídeo primeiro."), CUT)
                 self._paint_ai()
             return
-        offline = self.ai_mode == "offline"
-        key = "" if offline else ai_cut.load_key()
-        if not offline and not key:
+        key = ai_cut.load_key()
+        if not key:
             self._ai_status = (tr("Cole a chave da API do Claude e clique em Salvar."), CUT)
             self._paint_ai()
             return
@@ -449,15 +447,12 @@ class MinCut:
         target = final * float(self.ai_target.get())
         goal = self._entry_text(self.ai_goal)
         self._ai_busy, self._ai_pending = True, False
-        self._ai_status = (tr("Escolhendo as frases…") if offline else tr("O Claude está lendo a transcrição…"), MUTED)
+        self._ai_status = (tr("O Claude está lendo a transcrição…"), MUTED)
         self._paint_ai()
 
         def work():
             try:
-                if offline:
-                    cuts, summary = ai_cut.summarize(segs, total, final, target)
-                else:
-                    cuts, summary = ai_cut.plan(segs, total, final, target, goal, key)
+                cuts, summary = ai_cut.plan(segs, total, final, target, goal, key)
                 res = (cuts, summary, None)
             except ai_cut.AiError as e:
                 res = (None, "", str(e))
@@ -502,15 +497,7 @@ class MinCut:
         if self._has_key is None:
             self._has_key = bool(ai_cut.load_key())
         has_key = self._has_key
-        claude = self.ai_mode == "claude"
-        for k, tag in self.ai_tags.items():
-            tag.set_on(k == self.ai_mode)
-        if claude != bool(self.ai_goal_box.winfo_manager()):   # o objetivo só vale para o Claude
-            if claude:
-                self.ai_goal_box.pack(before=self.ai_act, **self.ai_goal_pack)
-            else:
-                self.ai_goal_box.pack_forget()
-        show_key = claude and not has_key and bool(self.ai_panel.winfo_manager())
+        show_key = not has_key and bool(self.ai_panel.winfo_manager())
         if show_key != bool(self.ai_key_row.winfo_manager()):
             if show_key:
                 self.ai_key_row.pack(fill="x", pady=(px(self.page, 8), 0), before=self.ai_act)
@@ -525,21 +512,11 @@ class MinCut:
             else:
                 self.ai_result.pack_forget()
         if cuts:
-            self.ai_switch.winfo_children()[-1].config(text=f"{tr('Versão curta')} ({len(cuts)})")
+            self.ai_switch.winfo_children()[-1].config(text=f"{tr('Cortes da IA')} ({len(cuts)})")
         self.ai_go.set_text(tr("Gerando…") if self._ai_busy else (tr("Gerar de novo") if cuts else tr("Gerar")))
         self.ai_go.set_enabled(not self._ai_busy)
         text, color = self._ai_status
         self.ai_note.config(text=text, fg=color)
-
-    def _transcribe_if_needed(self, only_if_model_ready=False):
-        a, entry = self.app, self._entry()
-        if not entry or not entry.get("info") or entry.get("words") is not None or a._transcribing:
-            return
-        if not (a.rep_on.get() or a.fail_on.get()):
-            return
-        if only_if_model_ready and not repeats.model_ready(a.rep_quality.get()):
-            return
-        a.transcribe_all()
 
     def _editor(self):
         state = self.app.link_state
@@ -748,10 +725,6 @@ class MinCut:
             self._sync_level = True
             self.level.set(self._current_level())
             self._sync_level = False
-        analyzing = bool(a._worker)
-        if self._was_analyzing and not analyzing:
-            self._transcribe_if_needed(only_if_model_ready=True)
-        self._was_analyzing = analyzing
         if self._was_busy and not a._link_busy:
             self._msg = a.status.get()   # resultado do "aplicar" (Pronto: N cortes…)
         self._was_busy = a._link_busy
