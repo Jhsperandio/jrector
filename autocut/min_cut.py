@@ -14,9 +14,10 @@ import threading
 
 from . import ai_cut, player, repeats, ui_min
 from .engine import STEP
-from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, FIELD, EDITOR_NAMES, FONT, MUTED, PRESETS, TEXT, TIME_FIELDS, VIDEO_CLIP, G, _mix,
+from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, FIELD, EDITOR_NAMES, FONT, MAX_LINE, MIN_LINE, MUTED, PRESETS, TEXT,
+                  TIME_FIELDS, VIDEO_CLIP, G, _mix,
                   draw_crossfade, fmt_time, round_rect, tr)
-from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, glyph_label, icon_slider, px, switch_row
+from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, Switch, glyph_label, icon_slider, px, switch_row
 
 LEVELS = ("Calmo", "Medido", "Ritmado", "Enérgico", "Agitado")   # do mais leve ao mais forte
 KEPT = G("#888780")                  # barras do que fica
@@ -115,6 +116,34 @@ class MinCut:
             ui_min.MinSlider(cell, self.app.ms[key], 0, 500, 10, BG).pack(fill="x", pady=(px(parent, 2), 0))
             self.app.ms[key].trace_add("write", lambda *_, k=key: self._paint_margin(k))
             self._paint_margin(key)
+
+        # 4a. volume mínimo e máximo (o limiar do Autocut): abaixo do mínimo começa um silêncio; ele só termina quando
+        # o volume passa do máximo. Linhas das mesmas cores na onda. "Automático" calcula pelo ruído e pela fala.
+        vol = tk.Frame(body, bg=BG)
+        vol.pack(fill="x", pady=(px(parent, 14), 0))
+        vol.columnconfigure(0, weight=1, uniform="vol")
+        vol.columnconfigure(1, weight=1, uniform="vol")
+        self.db_labels = {}
+        for col, (key, var, title, color) in enumerate((("min", self.app.min_db, "Volume mínimo", MIN_LINE),
+                                                        ("max", self.app.max_db, "Volume máximo", MAX_LINE))):
+            cell = tk.Frame(vol, bg=BG)
+            cell.grid(row=0, column=col, sticky="ew", padx=(0, px(parent, 8)) if col == 0 else (px(parent, 8), 0))
+            head_row = tk.Frame(cell, bg=BG)
+            head_row.pack(fill="x")
+            ui_min.caption(head_row, title, BG).pack(side="left")
+            lbl = tk.Label(head_row, text="", bg=BG, fg=color, font=(FONT, 9, "bold"))
+            lbl.pack(side="right")
+            self.db_labels[key] = (lbl, var)
+            sl = ui_min.MinSlider(cell, var, -80, 0, 1, BG)
+            sl.pack(fill="x", pady=(px(parent, 2), 0))
+            sl.bind("<ButtonPress-1>", lambda e: self.app.auto_threshold.set(False), add="+")   # mexeu: manual
+            var.trace_add("write", lambda *_, k=key: self._db_changed(k))
+        auto = tk.Frame(body, bg=BG)
+        auto.pack(fill="x", pady=(px(parent, 6), 0))
+        Switch(auto, self.app.auto_threshold, command=self._auto_db).pack(side="left")
+        tk.Label(auto, text=tr("Volume automático (pelo ruído e pela fala)"), bg=BG, fg=MUTED,
+                 font=(FONT, 9)).pack(side="left", padx=(px(parent, 8), 0))
+        self._db_changed("min")
 
         # 4b. crossfade nos cortes (a variável do Autocut: none / audio / both; a duração fica a de antes)
         xf = tk.Frame(body, bg=BG)
@@ -295,6 +324,27 @@ class MinCut:
     def _preset_exact(self):
         cur = tuple(self.app.ms[k].get().strip() for k in TIME_FIELDS)
         return any(cur == tuple(str(v) for v in PRESETS[n]) for n in LEVELS)
+
+    def _db_changed(self, key):
+        """mostra os dB e mantém o mínimo abaixo do máximo (a faixa entre os dois evita cortes picotados)"""
+        lo, hi = self._db(self.app.min_db), self._db(self.app.max_db)
+        if lo > hi:
+            (self.app.max_db if key == "min" else self.app.min_db).set(lo if key == "min" else hi)
+            return
+        for k, (lbl, var) in self.db_labels.items():
+            lbl.config(text=f"{self._db(var):.0f} dB")
+        self.wave.after_idle(self._paint_wave)
+
+    @staticmethod
+    def _db(var):
+        try:
+            return float(var.get())
+        except (tk.TclError, ValueError):
+            return -40.0
+
+    def _auto_db(self):
+        if self.app.auto_threshold.get():
+            self.app.suggest()   # recalcula pelo ruído de fundo e pelo nível da fala deste arquivo
 
     def _paint_margin(self, key):
         try:
@@ -838,7 +888,7 @@ class MinCut:
         if self._ready():
             ai_sig = tuple((round(c.start, 3), c.active) for c in (entry or {}).get("ai") or [])
             sig = ("wave", id(a.levels), hash(tuple((round(s, 3), round(e, 3)) for s, e in a.cuts)), w, h, ai_sig,
-                   self.view)
+                   self.view, self._db(a.min_db), self._db(a.max_db))
         elif entry and entry.get("error"):
             sig = ("error", entry["path"], w, h)
         elif entry:
@@ -946,6 +996,12 @@ class MinCut:
             x = x0 + (i + 0.5) * pitch
             color = AI_FG if by_ai else (CUT if cut else KEPT)   # roxo: o que a versão curta com IA tirou
             c.create_line(x, mid - hh, x, mid + hh, fill=color, width=bw, capstyle="round")
+        for db, color in ((self._db(a.min_db), MIN_LINE), (self._db(a.max_db), MAX_LINE)):
+            # volume mínimo e máximo na mesma escala das barras (acima e abaixo do meio)
+            frac = max(0.0, min(1.0, (db - DB_LO) / -DB_LO))
+            hh = max(1.0, half * frac ** 1.6)
+            for y in (mid - hh, mid + hh):
+                c.create_line(x0, y, x1, y, fill=color, dash=(4, 3), width=max(1, int(u)))
         if zoomed:   # onde está: o tempo nas pontas e a parte visível numa linha fina embaixo
             for x, anchor, t in ((x0 + 2 * u, "nw", t0), (x1 - 2 * u, "ne", t1)):
                 c.create_text(x, 5 * u, text=fmt_time(t), anchor=anchor, fill=MUTED, font=(FONT, 7))
