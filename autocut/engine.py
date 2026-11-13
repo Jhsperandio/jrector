@@ -236,6 +236,7 @@ class Params:
     min_gap: float = 0.3         # intervalo mínimo entre cortes (fala menor é unida ao corte)
     pad_before: float = 0.10     # margem mantida antes da fala recomeçar
     pad_after: float = 0.15      # margem mantida depois da fala terminar
+    protect_speech: bool = False  # True: fala do detector de voz nunca é cortada, mesmo abaixo do volume mínimo
 
 
 def detect_silences(levels, p, duration=None):
@@ -270,7 +271,7 @@ def detect(levels, p, duration=None):
     # … mas fala de verdade (detector de voz) nunca: a última palavra de uma frase dita baixo ou isolada entre
     # duas pausas era engolida pelo corte. Sem o detector, fica como antes (só o volume).
     speech = getattr(levels, "speech", None)
-    if speech:
+    if speech and p.protect_speech:   # desligado: tudo abaixo do volume mínimo vira corte
         merged = _outside_speech(merged, speech)
 
     result, margins = [], []

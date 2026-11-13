@@ -14,12 +14,11 @@ import threading
 
 from . import ai_cut, player, repeats, ui_min
 from .engine import STEP
-from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, FIELD, EDITOR_NAMES, FONT, MAX_LINE, MIN_LINE, MUTED, PRESETS, TEXT,
-                  TIME_FIELDS, VIDEO_CLIP, G, _mix,
+from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, FIELD, EDITOR_NAMES, FONT, MAX_LINE, MIN_LINE, MUTED, TEXT,
+                  VIDEO_CLIP, G, _mix,
                   draw_crossfade, fmt_time, round_rect, tr)
-from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, Switch, glyph_label, icon_slider, px, switch_row
+from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, Switch, glyph_label, px, switch_row
 
-LEVELS = ("Calmo", "Medido", "Ritmado", "Enérgico", "Agitado")   # do mais leve ao mais forte
 KEPT = G("#888780")                  # barras do que fica
 CUT_BAND = _mix(BLOCK, CUT, 0.16)    # faixa vermelha translúcida atrás do que sai
 DB_LO = -60.0                        # piso da onda (abaixo disso a barra fica mínima)
@@ -37,7 +36,6 @@ class MinCut:
         self.view = None             # (início, fim) em s do trecho que a onda mostra com zoom; None = tudo
         self._pan = None
         self._peaks_cache = None
-        self._sync_level = False
         self._dropping = False
         self._drop_job = None
         self._msg = ""               # aviso curto acima do botão (vazio = nenhum)
@@ -87,11 +85,17 @@ class MinCut:
         self.wave.bind("<ButtonRelease-2>", lambda e: (setattr(self, "_pan", None), self.wave.config(cursor="")))
         self._ph_job = None          # relógio do marcador do que está tocando
 
-        # 3. intensidade (os cinco ritmos do Autocut, do mais leve ao mais forte)
-        self.level = tk.DoubleVar(value=self._current_level())
-        self.level.trace_add("write", lambda *_: self._level_changed())
-        icon_slider(body, self.level, 0, len(LEVELS) - 1, 1, "light", "strong", BG, left_tip="Leve",
-                    right_tip="Forte").pack(fill="x", pady=(px(parent, 18), 0))
+        # 3. pausa mínima: só pausas (abaixo do volume mínimo) mais longas que isso são cortadas (ms do Autocut).
+        # Substitui o antigo controle de intensidade (os cinco ritmos), que mexia em tudo de uma vez.
+        pz = tk.Frame(body, bg=BG)
+        pz.pack(fill="x", pady=(px(parent, 18), 0))
+        ui_min.caption(pz, "Pausa mínima para cortar", BG).pack(side="left")
+        self.pause_label = tk.Label(pz, text="", bg=BG, fg=TEXT, font=(FONT, 9, "bold"))
+        self.pause_label.pack(side="right")
+        ui_min.MinSlider(body, self.app.ms["min_silence"], 50, 1500, 10, BG).pack(fill="x", pady=(px(parent, 2), 0))
+        self.margin_labels = {"min_silence": self.pause_label}
+        self.app.ms["min_silence"].trace_add("write", lambda *_: self._paint_margin("min_silence"))
+        self._paint_margin("min_silence")
 
         # (repetições e erros de fala não existem mais nesta tela: ficam desligados por dentro)
         self.app.rep_on.set(False)
@@ -102,7 +106,6 @@ class MinCut:
         mg.pack(fill="x", pady=(px(parent, 16), 0))
         mg.columnconfigure(0, weight=1, uniform="mg")
         mg.columnconfigure(1, weight=1, uniform="mg")
-        self.margin_labels = {}
         for col, (key, title) in enumerate((("pad_before", "Margem antes da fala"),
                                             ("pad_after", "Margem depois da fala"))):
             cell = tk.Frame(mg, bg=BG)
@@ -298,32 +301,6 @@ class MinCut:
 
     def _ready(self):
         return self._entry() is not None and self.app.levels is not None and self.app.info is not None
-
-    def _current_level(self):
-        """ritmo atual do Autocut como posição do slider (o mais próximo, se os tempos foram mexidos à mão)"""
-        try:
-            cur = [int(float(self.app.ms[k].get().replace(",", "."))) for k in TIME_FIELDS]
-        except ValueError:
-            return 2
-        for i, name in enumerate(LEVELS):
-            if list(PRESETS[name]) == cur:
-                return i
-        return min(range(len(LEVELS)), key=lambda i: abs(PRESETS[LEVELS[i]][0] - cur[0]))
-
-    def _level_changed(self):
-        if self._sync_level:
-            return
-        try:
-            i = int(round(float(self.level.get())))
-        except (tk.TclError, ValueError):
-            return
-        i = max(0, min(len(LEVELS) - 1, i))
-        if i != self._current_level() or not self._preset_exact():
-            self.app.apply_preset(LEVELS[i])   # muda os tempos: o Autocut recalcula os cortes sozinho
-
-    def _preset_exact(self):
-        cur = tuple(self.app.ms[k].get().strip() for k in TIME_FIELDS)
-        return any(cur == tuple(str(v) for v in PRESETS[n]) for n in LEVELS)
 
     def _db_changed(self, key):
         """mostra os dB e mantém o mínimo abaixo do máximo (a faixa entre os dois evita cortes picotados)"""
@@ -770,11 +747,6 @@ class MinCut:
 
     def _sync(self):
         a = self.app
-        if not self._dropping and abs(float(self.level.get()) - self._current_level()) > 1e-6 and \
-                not str(self.wave.focus_get() or "").endswith("slider"):
-            self._sync_level = True
-            self.level.set(self._current_level())
-            self._sync_level = False
         if self._was_busy and not a._link_busy:
             self._msg = a.status.get()   # resultado do "aplicar" (Pronto: N cortes…)
         self._was_busy = a._link_busy

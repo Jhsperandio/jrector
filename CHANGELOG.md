@@ -7,6 +7,10 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 ### Adicionado
 - **Autocut: volume mínimo e volume máximo** de volta na tela, embaixo das margens, para cortar com mais precisão. Abaixo do volume mínimo começa um silêncio; ele só termina quando o volume passa do máximo (a faixa entre os dois evita cortes picotados quando a voz oscila). As duas linhas aparecem tracejadas na onda, nas mesmas cores. **Volume automático** calcula os dois pelo ruído de fundo e pelo nível da fala de cada arquivo; mexer num deles desliga o automático.
 
+### Mudado
+- **Autocut: "Pausa mínima para cortar" no lugar do controle de intensidade (Leve → Forte).** Você escolhe direto, em ms, a partir de quanto tempo uma pausa abaixo do volume mínimo é cortada; as margens e os volumes continuam nos controles de sempre.
+- **Autocut: tudo o que fica abaixo do volume mínimo é cortado.** Antes, o detector de voz protegia trechos que ele achava que eram fala, mesmo abaixo do volume mínimo; agora quem decide é o volume que você escolheu.
+
 ## [3.12.0] - 2026-11-12
 
 ### Mudado
