@@ -9,7 +9,7 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ### Mudado
 - **Autocut: "Pausa mínima para cortar" no lugar do controle de intensidade (Leve → Forte).** Você escolhe direto, em ms, a partir de quanto tempo uma pausa abaixo do volume mínimo é cortada; as margens e os volumes continuam nos controles de sempre.
-- **Autocut: tudo o que fica abaixo do volume mínimo é cortado.** Antes, o detector de voz protegia trechos que ele achava que eram fala, mesmo abaixo do volume mínimo; agora quem decide é o volume que você escolheu.
+- **Autocut: tudo o que fica abaixo do volume mínimo é cortado.** Antes, o detector de voz protegia trechos que ele achava que eram fala, mesmo abaixo do volume mínimo; agora quem decide é o volume que você escolheu. Um trecho curto entre duas pausas só entra no corte se não passar do volume máximo: palavra curta (mais de 60 ms acima do máximo) fica.
 
 ## [3.12.0] - 2026-11-12
 
