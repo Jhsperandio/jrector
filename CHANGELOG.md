@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Adicionado
+- **SpeedRamp: prévia do movimento.** Embaixo da força, uma bolinha azul anda de um lado ao outro seguindo a curva escolhida (o elástico passa do fim e volta), ao lado de uma bolinha cinza em velocidade constante, para comparar. Repete sozinha enquanto a tela está aberta e acompanha na hora a troca de curva, a força e as alças arrastadas.
+
 ## [3.13.0] - 2026-11-13
 
 ### Adicionado

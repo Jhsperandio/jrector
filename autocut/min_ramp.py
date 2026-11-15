@@ -14,6 +14,7 @@ para arrastá-las (x preso em 0–1, y pode passar do topo/da base até a borda 
 mais a de um chip, ela vira "sua curva": a força passa a 100% e, puxando para a esquerda, as alças vão em direção à
 reta (0% = Linear). Curvas com mais pontos (feitas no editor completo) e o Elástico não têm alças aqui.
 """
+import time
 import tkinter as tk
 from tkinter import font as tkfont
 
@@ -160,6 +161,12 @@ class MinRamp:
         sl.pack(fill="x", pady=(p(f, 14), p(f, 2)))
         self.strength.trace_add("write", lambda *_: self._strength_moved())
 
+        # 4b. prévia do movimento: uma bolinha anda de um lado ao outro seguindo a curva (a apagada, em linha reta,
+        # é a referência de velocidade constante); repete sozinha enquanto a tela está aberta
+        self.motion = tk.Canvas(f, height=p(f, 46), bg=S, highlightthickness=0)
+        self.motion.pack(fill="x", pady=(p(f, 10), p(f, 4)))
+        self._anim_job, self._anim_t0 = None, 0.0
+
         # 5. aplicar
         # (embaixo, como em todas as telas: o recado logo acima do botão)
         self.btn = ui_min.PillButton(parent, "Aplicar no trecho", self.apply, glyph="ramp", primary=True)
@@ -229,6 +236,47 @@ class MinRamp:
         self.sync()
         if self._tick_job is None:
             self._tick()
+        if self._anim_job is None:
+            self._anim_t0 = time.monotonic()
+            self._anim_job = self.page.after(100, self._animate)   # depois de a tela aparecer
+
+    # ---------- prévia do movimento ----------
+    MOVE, HOLD = 1.4, 0.6   # segundos andando e parada no fim, antes de recomeçar
+
+    def _animate(self):
+        if not self.page.winfo_ismapped():
+            self._anim_job = None
+            return
+        cycle = self.MOVE + self.HOLD
+        t = min(1.0, ((time.monotonic() - self._anim_t0) % cycle) / self.MOVE)
+        self._paint_motion(t)
+        self._anim_job = self.page.after(16, self._animate)
+
+    def _value_at(self, t):
+        ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
+        if not ys:
+            return t
+        x = t * (len(ys) - 1)
+        i = min(int(x), len(ys) - 2)
+        return ys[i] + (ys[i + 1] - ys[i]) * (x - i)
+
+    def _paint_motion(self, t):
+        c, u = self.motion, self.u
+        c.delete("all")
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 40:
+            return
+        round_rect(c, 0, 0, w, h, 12 * u, fill=ui_min.BLOCK, outline=ui_min.BLOCK)
+        pad, cy, r = 26 * u, h / 2, 7 * u
+        x0, x1 = pad, w - pad
+        c.create_line(x0, cy, x1, cy, fill=BORDER, width=max(1, int(2 * u)), capstyle="round")
+        for x in (x0, x1):
+            c.create_line(x, cy - 6 * u, x, cy + 6 * u, fill=BORDER, width=max(1, int(u)))
+        lx = x0 + (x1 - x0) * t   # referência: velocidade constante
+        c.create_oval(lx - r * 0.6, cy - r * 0.6, lx + r * 0.6, cy + r * 0.6, fill=BORDER, outline="")
+        y = self._value_at(t)
+        bx = max(r, min(w - r, x0 + (x1 - x0) * y))   # o elástico passa do fim e volta
+        c.create_oval(bx - r, cy - r, bx + r, cy + r, fill=ACCENT, outline="#ffffff", width=max(1, int(u)))
 
     def _tick(self):
         if not self.page.winfo_ismapped():
