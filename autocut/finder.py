@@ -132,10 +132,14 @@ def ui_language():
 class Hotkey(threading.Thread):
     """Atalho global do Windows numa thread própria (RegisterHotKey + fila de mensagens)."""
 
+    RETRY_S = 3   # sem conseguir registrar, tenta de novo a cada 3 s
+
     def __init__(self, combo, callback, on_status):
         super().__init__(daemon=True)
         self.combo, self.callback, self.on_status = combo, callback, on_status
         self.tid = None
+        self.paused = False
+        self._retry = None
 
     def run(self):
         self.tid = kernel32.GetCurrentThreadId()
@@ -152,6 +156,18 @@ class Hotkey(threading.Thread):
     def _register(self):
         ok = bool(user32.RegisterHotKey(None, 1, self.combo["mods"] | MOD_NOREPEAT, self.combo["vk"]))
         self.on_status(ok)
+        if not ok and not self.paused:
+            # a combinação pode estar presa só por um instante (a cópia anterior do Jrector ainda fechando, depois de
+            # uma atualização): tenta de novo, em vez de ficar sem atalho até reabrir
+            if self._retry:
+                self._retry.cancel()
+            self._retry = threading.Timer(self.RETRY_S, self._try_again)
+            self._retry.daemon = True
+            self._retry.start()
+
+    def _try_again(self):
+        if not self.paused:
+            self.resume()
 
     def change(self, combo):
         self.combo = combo
@@ -159,10 +175,14 @@ class Hotkey(threading.Thread):
 
     def pause(self):
         """solta a combinação (só a thread que registrou pode soltar) enquanto o usuário escolhe uma tecla"""
+        self.paused = True
+        if self._retry:
+            self._retry.cancel()
         if self.tid:
             user32.PostThreadMessageW(self.tid, WM_APP, 1, 0)
 
     def resume(self):
+        self.paused = False
         if self.tid:
             user32.PostThreadMessageW(self.tid, WM_APP, 0, 0)
 
