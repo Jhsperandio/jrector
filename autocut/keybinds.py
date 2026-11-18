@@ -83,6 +83,7 @@ class KeyHook(threading.Thread):
         self.bindings = {}
         self.on_fire = on_fire
         self.enabled = True
+        self.should_fire = None   # opcional: should_fire(binding) -> False deixa a tecla passar (ex.: sem imagem)
         self._proc = HOOKPROC(self._callback)   # guarda a referência: se o Python coletar, o Windows trava a tecla
         self._hook = None
 
@@ -98,7 +99,7 @@ class KeyHook(threading.Thread):
                     # só age com o editor do atalho na frente (efeito do DaVinci só no DaVinci, e vice-versa)
                     front = front_editor()
                     want = editor_for(binding) if binding is not None else None
-                    if binding is not None and front and (want is None or front == want):
+                    if binding is not None and front and (want is None or front == want) and                             (self.should_fire is None or self.should_fire(binding)):
                         self.on_fire(binding)
                         return 1   # engole a tecla: o Premiere não recebe
         except Exception:  # noqa: BLE001 - erro aqui não pode travar o teclado do usuário
