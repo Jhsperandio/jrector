@@ -216,8 +216,74 @@ def _mix(c1, c2, t):
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
 
 
+_AA = {}
+
+
+def _aa_image(c, w, h, ox, oy, bw, bh, r, color, crop=None):
+    """Forma arredondada suavizada (antialiasing) como imagem com transparência: desenhada 4x maior e reduzida.
+    O Canvas do Tk não suaviza bordas, e os cantos e círculos ficavam serrilhados."""
+    key = (w, h, round(ox * 4), round(oy * 4), round(bw * 4), round(bh * 4), round(r * 4), color, crop)
+    img = _AA.get(key)
+    if img is None:
+        from PIL import Image, ImageDraw, ImageTk
+        k = 4
+        m = Image.new("L", (w * k, h * k), 0)
+        ImageDraw.Draw(m).rounded_rectangle((ox * k, oy * k, (ox + bw) * k - 1, (oy + bh) * k - 1), radius=r * k,
+                                            fill=255)
+        im = Image.new("RGBA", (w, h), tuple(v // 257 for v in c.winfo_rgb(color)) + (255,))
+        im.putalpha(m.resize((w, h), Image.LANCZOS))
+        if crop:
+            im = im.crop(crop)
+        if len(_AA) > 600:   # quem está na tela segura a própria referência (abaixo): limpar o cache é seguro
+            _AA.clear()
+        img = _AA[key] = ImageTk.PhotoImage(im, master=c)
+    return img
+
+
+def _aa_put(c, x, y, img, tags):
+    iid = c.create_image(x, y, image=img, anchor="nw", tags=tags)
+    refs = c.__dict__.setdefault("_aa_refs", {})
+    if len(refs) > 48:
+        alive = set(c.find_all())
+        for dead in [i for i in refs if i not in alive]:
+            del refs[dead]
+    refs[iid] = img   # o Tk apaga a imagem se o Python soltar a referência
+    return iid
+
+
+def _aa_round_rect(c, x1, y1, x2, y2, r, fill, tags):
+    X1, Y1, X2, Y2 = math.floor(x1), math.floor(y1), math.ceil(x2), math.ceil(y2)
+    w, h = X2 - X1, Y2 - Y1
+    if w * h <= 40000:
+        return _aa_put(c, X1, Y1, _aa_image(c, w, h, x1 - X1, y1 - Y1, x2 - x1, y2 - y1, r, fill), tags)
+    # blocos grandes: só os quatro cantos viram imagem, o resto são retângulos comuns (rápido de redesenhar)
+    ri = math.ceil(r)
+    first = c.create_rectangle(X1 + ri, Y1, X2 - ri, Y2, fill=fill, outline="", width=0, tags=tags)
+    c.create_rectangle(X1, Y1 + ri, X2, Y2 - ri, fill=fill, outline="", width=0, tags=tags)
+    for x, y, box in ((X1, Y1, (0, 0, ri, ri)), (X2 - ri, Y1, (ri, 0, 2 * ri, ri)),
+                      (X1, Y2 - ri, (0, ri, ri, 2 * ri)), (X2 - ri, Y2 - ri, (ri, ri, 2 * ri, 2 * ri))):
+        _aa_put(c, x, y, _aa_image(c, 2 * ri, 2 * ri, 0, 0, 2 * ri, 2 * ri, r, fill, box), tags)
+    return first
+
+
+def aa_circle(c, cx, cy, r, fill, outline=None, width=1, tags=None):
+    """Círculo suavizado; com outline, um anel de `width` px em volta."""
+    if outline and outline != fill:
+        R = r + width / 2
+        round_rect(c, cx - R, cy - R, cx + R, cy + R, R, fill=outline, tags=tags)
+        r -= width / 2
+    return round_rect(c, cx - r, cy - r, cx + r, cy + r, r, fill=fill, tags=tags)
+
+
 def round_rect(c, x1, y1, x2, y2, r, **kw):
-    """Retângulo de cantos arredondados num Canvas."""
+    """Retângulo de cantos arredondados num Canvas (suavizado quando é uma forma cheia de uma cor só)."""
+    fill = kw.get("fill")
+    r0 = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    if fill and kw.get("outline", fill) in (fill, "", None) and set(kw) <= {"fill", "outline", "tags"}             and r0 >= 1 and x2 - x1 >= 2 and y2 - y1 >= 2:
+        try:
+            return _aa_round_rect(c, x1, y1, x2, y2, r0, fill, kw.get("tags"))
+        except Exception:
+            pass
     # arcos de círculo de verdade: o polígono suavizado do Tk (smooth=True) quase não arredondava (raio de ~1 px)
     r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
     n = max(3, int(r))

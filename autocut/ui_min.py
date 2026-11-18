@@ -16,7 +16,7 @@ from tkinter import font as tkfont
 
 from . import settings
 from .app import (ACCENT, ACCENT_HOVER, BG, BORDER, CARD, FONT, MONO, MUTED, PANEL, TAB_ON, TEXT, G,
-                  Slider, Tooltip, _mix, round_rect, tr)
+                  Slider, Tooltip, _mix, aa_circle, round_rect, tr)
 
 # cores do sistema (Apple, modo escuro)
 SURFACE = BG             # fundo da janela
@@ -91,10 +91,7 @@ def large_title(parent, text, bg=BG, sub=""):
 
 def pill(c, x0, y0, x1, y1, fill):
     """pílula exata (dois círculos e um retângulo): o polígono suavizado deixa as pontas meio quadradas"""
-    r = (y1 - y0) / 2
-    c.create_oval(x0, y0, x0 + 2 * r, y1, fill=fill, outline=fill)
-    c.create_oval(x1 - 2 * r, y0, x1, y1, fill=fill, outline=fill)
-    c.create_rectangle(x0 + r, y0, x1 - r, y1, fill=fill, outline=fill)
+    round_rect(c, x0, y0, x1, y1, (y1 - y0) / 2, fill=fill)
 
 
 class _Canvas(tk.Canvas):
@@ -148,7 +145,7 @@ class TrafficLights(_Canvas):
         r = 6 * self.u
         for i, (fill, mark, sym) in enumerate(self.COLORS):
             cx, cy = r + 1 + i * 20 * self.u, h / 2
-            self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=fill, outline=_mix(fill, "#000000", 0.18))
+            aa_circle(self, cx, cy, r, fill, _mix(fill, "#000000", 0.18))
             if self.hover:
                 self.create_text(cx, cy - 0.5 * self.u, text=sym, fill=mark, font=(FONT, 8, "bold"))
 
@@ -390,7 +387,7 @@ class RoundIcon(_Canvas):
         self.delete("all")
         w, h = self.size()
         fill = FILL3 if self.hover and self.enabled else FILL4
-        self.create_oval(1, 1, w - 1, h - 1, fill=fill, outline=fill)
+        aa_circle(self, w / 2, h / 2, w / 2 - 1, fill)
         self.create_text(w / 2, h / 2, text=self.glyph, fill=ACCENT if self.enabled else G("#5e5e5e"),
                          font=(icon_font(self), self.glyph_size))
 
@@ -631,12 +628,12 @@ class Switch(_Canvas):
         self.delete("all")
         w, h = self.size()
         fill = _mix(FILL3, GREEN, self.pos)
-        pill(self, 0, 0, w - 1, h - 1, fill)
+        pill(self, 0, 0, w, h, fill)
         r = h / 2 - 2 * self.u
         x = h / 2 + self.pos * (w - h)
         shade = _mix(fill, "#000000", 0.25)
-        self.create_oval(x - r, h / 2 - r + self.u, x + r, h / 2 + r + self.u, fill=shade, outline=shade)
-        self.create_oval(x - r, h / 2 - r, x + r, h / 2 + r, fill="#ffffff", outline="#ffffff")
+        aa_circle(self, x, h / 2 + self.u, r, shade)
+        aa_circle(self, x, h / 2, r, "#ffffff")
 
 
 class MinSlider(Slider):
@@ -662,7 +659,7 @@ class MinSlider(Slider):
         if x > 11:
             pill(self, 11 - 2 * u, cy - 2 * u, x, cy + 2 * u, ACCENT)
         k = self.knob * u
-        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline="#c7c7cc")
+        aa_circle(self, x, cy, k, "#ffffff", "#c7c7cc")
 
 
 def icon_slider(parent, variable, lo, hi, step, left, right, bg, left_tip="", right_tip=""):
