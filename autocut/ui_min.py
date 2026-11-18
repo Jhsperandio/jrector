@@ -237,7 +237,7 @@ class Group(tk.Frame):
         if title:
             tk.Label(self, text=tr(title).upper(), bg=bg, fg=MUTED, font=(FONT, 8),
                      anchor="w").pack(fill="x", padx=int(12 * self.u), pady=(0, int(5 * self.u)))
-        self.card = Card(self, BLOCK, radius=12, padx=0, pady=7)
+        self.card = Card(self, BLOCK, radius=12, padx=2, pady=7)   # 2 px dos lados: o fundo das linhas não invade a curva dos cantos
         self.card.pack(fill="x")
         self.body = self.card.inner
         self._rows = 0
