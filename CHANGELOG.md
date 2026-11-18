@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Corrigido
+- **Finder: o atalho voltava a não abrir a busca depois de uma atualização.** Se o Windows recusa a combinação na hora em que o Jrector abre (a cópia anterior ainda fechando, por exemplo), o Jrector tenta de novo a cada 3 segundos até conseguir, em vez de ficar sem atalho até ser reaberto.
+
 ## [3.16.0] - 2026-11-18
 
 ### Adicionado
