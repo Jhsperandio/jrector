@@ -19,7 +19,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from . import curves, ui_min
-from .app import ACCENT, BG, BORDER, FONT, MUTED, TEXT, Tooltip, round_rect, tr
+from .app import ACCENT, BG, BORDER, FONT, MUTED, Tooltip, round_rect, tr
 
 LINEAR = (1 / 3, 1 / 3, 2 / 3, 2 / 3)
 # chave, nome (tooltip), preset do Ramp que é a força 0,5, versão forte (força 1)
@@ -121,24 +121,31 @@ class MinRamp:
         self.base = None           # alças da "sua curva" (força 100%)
         self._drag = self._hover = self._preview = self._dframe = None
         p = ui_min.px
-        S = ui_min.SURFACE
+        pad = p(parent, 16)
+        outer = tk.Frame(parent, bg=BG)
+        outer.pack(fill="both", expand=True, padx=pad, pady=(0, pad))
+        # embaixo, fixo (como em todas as telas): o recado do Ramp e o botão principal azul
+        self.btn = ui_min.PillButton(outer, "Aplicar no trecho", self.apply, glyph="ramp", primary=True)
+        self.btn.pack(side="bottom", fill="x")
+        self.status = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", width=1)
+        self.status.pack(side="bottom", fill="x", pady=(p(parent, 6), p(parent, 6)))
+        self.status.bind("<Configure>", lambda e: self._show_msg())
+        self.status_tip = Tooltip(self.status, "")
+        scroll = ui_min.ScrollArea(outer)
+        scroll.pack(fill="both", expand=True)
+        body = self.body = scroll.inner
 
-        card = ui_min.Card(parent, fill=S, radius=16, padx=0, pady=0)
-        card.pack(fill="x", padx=p(parent, 16), pady=(p(parent, 4), 0))
-        f = card.inner
-
-        # 1. trecho entre os keyframes onde está o cursor
-        row = tk.Frame(f, bg=S)
+        # 1. trecho entre os keyframes onde está o cursor (a linha cinza embaixo do título)
+        row = tk.Frame(body, bg=BG)
         row.pack(fill="x")
-        ui_min.glyph_label(row, "timer", S, fg=MUTED, size=11).pack(side="left", padx=(0, p(row, 6)))
-        self.seg_name = tk.Label(row, text="", bg=S, fg=TEXT, font=(FONT, 10), padx=0)
-        self.seg_time = tk.Label(row, text="", bg=S, fg=MUTED, font=(FONT, 10), anchor="w", width=1, padx=0)
+        self.seg_name = tk.Label(row, text="", bg=BG, fg=MUTED, font=(FONT, 9), padx=0)
+        self.seg_time = tk.Label(row, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", width=1, padx=0)
         self.seg_name.pack(side="left")
         self.seg_time.pack(side="left", fill="x", expand=True)
 
-        # 2. a curva
-        self.graph = tk.Canvas(f, height=p(f, 170), bg=S, highlightthickness=0)
-        self.graph.pack(fill="x", pady=(p(f, 10), 0))
+        # 2. a curva (bloco arredondado; as alças se arrastam com o mouse)
+        self.graph = tk.Canvas(body, height=p(body, 170), width=1, bg=BG, highlightthickness=0)
+        self.graph.pack(fill="x", pady=(p(body, 10), p(body, 8)))
         self.graph.bind("<Configure>", lambda e: self.draw())
         self.graph.bind("<Motion>", self._g_motion)
         self.graph.bind("<Leave>", lambda e: self._set_hover(None))
@@ -146,35 +153,28 @@ class MinRamp:
         self.graph.bind("<B1-Motion>", self._g_drag)
         self.graph.bind("<ButtonRelease-1>", self._g_release)
 
-        # 3. chips
-        chips = tk.Frame(f, bg=S)
-        chips.pack(pady=(p(f, 12), 0))
+        # 3. prévia do movimento: uma bolinha anda de um lado ao outro seguindo a curva (a apagada, em linha reta,
+        # é a referência de velocidade constante); repete sozinha enquanto a tela está aberta
+        self.motion = tk.Canvas(body, height=p(body, 46), width=1, bg=BG, highlightthickness=0)
+        self.motion.pack(fill="x", pady=(0, p(body, 18)))
+        self._anim_job, self._anim_t0 = None, 0.0
+
+        # 4. CURVA: os chips (espalhados na largura do bloco) e a força
+        g = ui_min.Group(body, "Curva").place()
+        chips = g.row(pady=10)
         self.chips = {}
         for i, (key, name) in enumerate(CHIPS):
             icon = make_curve(key, 0.5)
-            c = ui_min.Chip(chips, name, lambda k=key: self.pick(k), draw_icon=lambda cv, *a, ic=icon: _icon(cv, ic, *a))
-            c.pack(side="left", padx=(0 if i == 0 else p(f, 6), 0))
+            c = ui_min.Chip(chips, name, lambda k=key: self.pick(k), size=(54, 42),
+                            draw_icon=lambda cv, *a, ic=icon: _icon(cv, ic, *a))
+            c.grid(row=0, column=2 * i)
+            if i:
+                chips.columnconfigure(2 * i - 1, weight=1)
             self.chips[key] = c
-
-        # 4. força
-        sl = ui_min.icon_slider(f, self.strength, 0.0, 1.0, 0.05, "gauge", "", S, left_tip="Força")
-        sl.pack(fill="x", pady=(p(f, 14), p(f, 2)))
+        self.strength_label = g.value_row("Força")
+        g.slider_row(self.strength, 0.0, 1.0, 0.05)
         self.strength.trace_add("write", lambda *_: self._strength_moved())
-
-        # 4b. prévia do movimento: uma bolinha anda de um lado ao outro seguindo a curva (a apagada, em linha reta,
-        # é a referência de velocidade constante); repete sozinha enquanto a tela está aberta
-        self.motion = tk.Canvas(f, height=p(f, 46), bg=S, highlightthickness=0)
-        self.motion.pack(fill="x", pady=(p(f, 10), p(f, 4)))
-        self._anim_job, self._anim_t0 = None, 0.0
-
-        # 5. aplicar
-        # (embaixo, como em todas as telas: o recado logo acima do botão)
-        self.btn = ui_min.PillButton(parent, "Aplicar no trecho", self.apply, glyph="ramp", primary=True)
-        self.btn.pack(side="bottom", fill="x", padx=p(parent, 16), pady=(p(parent, 8), p(parent, 16)))
-        self.status = tk.Label(parent, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", width=1)
-        self.status.pack(side="bottom", fill="x", padx=p(parent, 18))
-        self.status.bind("<Configure>", lambda e: self._show_msg())
-        self.status_tip = Tooltip(self.status, "")
+        self._paint_strength()
 
         self.host.ramp.status.trace_add("write", lambda *_: self._ramp_status())
         self.sync()
@@ -219,9 +219,8 @@ class MinRamp:
             sel.sort(key=lambda c: c.get("kind") != "video")
             if sel:
                 c = sel[0]
-                name = _fit(self.seg_name, c.get("name") or tr("Clipe"), (FONT, 10), 150 * self.u)
+                name = _fit(self.seg_name, c.get("name") or tr("Clipe"), (FONT, 9), 170 * self.u)
                 when = f" · {_clock(c.get('start'))} → {_clock(c.get('end'))}"
-        size = 10 if name else 9
         if not name:
             self.seg_name.pack_forget()
             when = tr(NO_CLIP)
@@ -230,7 +229,7 @@ class MinRamp:
         if self.seg_name.cget("text") != name:
             self.seg_name.config(text=name)
         if self.seg_time.cget("text") != when:
-            self.seg_time.config(text=when, font=(FONT, size))
+            self.seg_time.config(text=when)
 
     def on_show(self):
         self.sync()
@@ -294,7 +293,11 @@ class MinRamp:
 
     _quiet = False
 
+    def _paint_strength(self):
+        self.strength_label.config(text=f"{self.strength.get() * 100:.0f}%")
+
     def _strength_moved(self):
+        self._paint_strength()
         if self._quiet or self.key in (None, "linear"):
             return
         if self._job:

@@ -6,6 +6,7 @@ Ramp, Downloader), que continua montada por baixo e faz o trabalho; a mínima s�
 aparecem.
 """
 import ctypes
+import ctypes.wintypes
 import json
 import os
 import subprocess
@@ -19,7 +20,7 @@ from .capmarker import CapMarker
 from .ramp import Ramp
 from .color import Color
 from .gallery import Gallery
-from .app import (G, ON_FG, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
+from .app import (G, ON_FG, PANEL, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
                   THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
 from .downloader import Downloader, ProgressBar
 from .min_color import MinColor
@@ -38,9 +39,10 @@ NAV = (("cut", "cut", "Autocut"), ("color", "color", "Color"), ("ramp", "ramp", 
 MINIMAL = ("cut", "color", "ramp", "download", "gallery", "chapters", "settings")   # as telas (coluna estreita)
 # as telas completas de antes: ficam escondidas fazendo o trabalho, nunca aparecem
 HIDDEN = ("cut_full", "color_full", "ramp_full", "download_full", "finder_full", "gallery_full", "chapters_full")
+TITLES = {"cut": "Autocut", "color": "Color", "ramp": "SpeedRamp", "download": "Downloader", "gallery": "Galeria",
+          "chapters": "CapMarker", "settings": "Ajustes"}
 EDITOR_SHORT = {"premiere": "Pr", "resolve": "Dv", "filmcraft": "Fc"}
 EDITOR_NAME = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
-CLOSE_HOVER = "#c42b1c"
 
 user32 = ctypes.windll.user32
 GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
@@ -79,40 +81,31 @@ class Jrector:
         if THEME["alpha"] < 1:   # Liquid Glass: janela levemente transparente
             root.attributes("-alpha", THEME["alpha"])
 
-        # barra de título própria: arrasta pela faixa de cima; só minimizar e fechar
+        # barra da janela no estilo Apple: os três botões coloridos (fechar, minimizar, maximizar) à esquerda, a
+        # navegação num controle de segmentos no meio e a cápsula da conexão à direita; arrasta pela barra
         root.configure(highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
-        title = tk.Frame(root, bg=BG, height=26)
-        title.pack(fill="x")
-        for text, cmd, hover in (("✕", self.hide, CLOSE_HOVER), ("—", self.minimize, CARD)):
-            b = tk.Label(title, text=text, bg=BG, fg=MUTED, font=(FONT, 9), width=4, cursor="hand2")
-            b.pack(side="right", fill="y")
-            b.bind("<Enter>", lambda e, w=b, h=hover: w.config(bg=h, fg="white" if h == CLOSE_HOVER else TEXT))
-            b.bind("<Leave>", lambda e, w=b: w.config(bg=BG, fg=MUTED))
-            b.bind("<ButtonRelease-1>", lambda e, c=cmd: c())
-        credit = tk.Label(title, text="Jrector · por Jhsperandio", bg=BG, fg=G("#5a5a5a"), font=(FONT, 8))
-        credit.pack(side="left", padx=12)
-
-        # cabeçalho: nome, os quatro ícones, a engrenagem e a conexão (Pr verde / vermelho)
-        top = tk.Frame(root, bg=BG)
-        top.pack(fill="x", padx=int(16 * u), pady=(0, int(10 * u)))
-        name = tk.Label(top, text="Jrector", bg=BG, fg=TEXT, font=(FONT, 13, "bold"))
-        name.pack(side="left", padx=(0, int(10 * u)))
-        for w in (title, top, credit, name):
+        bar = tk.Frame(root, bg=PANEL)
+        bar.pack(fill="x")
+        inner = tk.Frame(bar, bg=PANEL)
+        inner.pack(fill="x", padx=int(12 * u), pady=int(8 * u))
+        self.lights = ui_min.TrafficLights(inner, self.hide, self.minimize, self.toggle_zoom)
+        self.lights.pack(side="left")
+        self.status = ui_min.StatusPill(inner)
+        self.status.pack(side="right")
+        self.nav = ui_min.NavSegments(inner, list(NAV) + [("settings", "settings", "Ajustes e Finder")], self.show)
+        self.nav.pack(side="left", expand=True)
+        tk.Frame(root, bg=BORDER, height=1).pack(fill="x")
+        for w in (bar, inner):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
-        name.bind("<Button-3>", lambda e: SettingsDialog(self))
-        self.status = ui_min.StatusPill(top)
-        self.status.pack(side="right", padx=(int(10 * u), 0))
-        nav = tk.Frame(top, bg=BG)
-        nav.pack(side="left")
-        self.tiles = {}
-        for key, glyph, tip in NAV:
-            t = ui_min.IconTile(nav, glyph, tip, lambda k=key: self.show(k), size=(32, 30), glyph_size=11)
-            t.pack(side="left", padx=(0, int(4 * u)))
-            self.tiles[key] = t
-        self.tiles["settings"] = ui_min.IconTile(nav, "settings", "Configurações e Finder",
-                                                 lambda: self.show("settings"), size=(32, 30), glyph_size=11)
-        self.tiles["settings"].pack(side="left")
+            w.bind("<Double-Button-1>", lambda e: self.toggle_zoom())
+            w.bind("<Button-3>", lambda e: SettingsDialog(self))
+        self._zoomed = None
+        # título grande da tela aberta (como nos apps da Apple)
+        head = tk.Frame(root, bg=BG)
+        head.pack(fill="x", padx=int(16 * u), pady=(int(12 * u), int(2 * u)))
+        self.page_title = tk.Label(head, text="", bg=BG, fg=TEXT, font=(FONT, 17, "bold"), anchor="w")
+        self.page_title.pack(fill="x")
 
         # as telas completas de antes: fazem o trabalho por baixo das mínimas
         self.pages = {key: tk.Frame(root, bg=BG) for key in MINIMAL + HIDDEN}
@@ -133,10 +126,10 @@ class Jrector:
                         "settings": MinSettings(self.pages["settings"], self)}
         root.update_idletasks()
         self.min_w = max([self.pages[k].winfo_reqwidth() for k in MINIMAL] +
-                         [top.winfo_reqwidth() + int(32 * u), int(360 * u)])
+                         [inner.winfo_reqwidth() + int(24 * u), int(380 * u)])
         self.min_h = int(560 * u)
         root.minsize(self.min_w, self.min_h)
-        root.geometry(f"{self.min_w}x{max(self.min_h, int(660 * u))}")
+        root.geometry(f"{self.min_w}x{max(self.min_h, int(760 * u))}")
         self._migrate_startup()
         self._status_tick()
 
@@ -197,6 +190,18 @@ class Jrector:
         if show:
             root.after(10, root.deiconify)
 
+    def toggle_zoom(self):
+        """botão verde: ocupa a área de trabalho da tela; de novo, volta ao tamanho de antes"""
+        r = self.root
+        if self._zoomed:
+            r.geometry(self._zoomed)
+            self._zoomed = None
+            return
+        self._zoomed = r.geometry()
+        rect = ctypes.wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)   # SPI_GETWORKAREA
+        r.geometry(f"{rect.right - rect.left}x{rect.bottom - rect.top}+{rect.left}+{rect.top}")
+
     def minimize(self):
         user32.ShowWindow(self._hwnd(), SW_MINIMIZE)
 
@@ -224,8 +229,8 @@ class Jrector:
             return
         for page in self.pages.values():
             page.pack_forget()
-        for k, tile in self.tiles.items():
-            tile.set_on(k == key)
+        self.nav.set_on(key)
+        self.page_title.config(text=tr(TITLES.get(key, "")))
         self.pages[key].pack(fill="both", expand=True)
         self.current = key
         self.state["tab"] = key

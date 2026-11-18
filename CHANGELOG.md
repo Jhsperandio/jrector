@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Mudado
+- **Visual no estilo Apple (macOS, modo escuro).** A janela ganhou os três botões coloridos do Mac (fechar, minimizar e maximizar; duplo clique na barra também maximiza), a navegação num controle de segmentos e a conexão numa cápsula "● Pr". Cada tela tem o título grande em cima e as opções em blocos agrupados com linhas finas entre elas, como nos Ajustes da Apple: nome à esquerda e valor em cinza à direita, interruptores verdes, sliders finos com bolinha branca, escolhas num controle de segmentos e ícones coloridos em quadradinhos. O botão principal de cada tela é azul preenchido e fica fixo embaixo; o resto da tela rola. A busca do Finder ficou no estilo Spotlight. Fonte Segoe UI Variable (a mais parecida com a da Apple) quando o Windows tem. Os temas DaVinci e Liquid Glass continuam com as cores deles.
+
 ## [3.15.0] - 2026-11-17
 
 ### Adicionado

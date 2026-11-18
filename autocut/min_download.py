@@ -14,7 +14,7 @@ from . import downloader, ui_min, ytdl
 from .app import (BG, BORDER, CUT_FG, EDITOR_NAMES, FIELD, FONT, MARGIN_FG, MAX_LINE, MONO, MUTED, TEXT, G, _mix,
                   round_rect, tr)
 from .downloader import Item, fmt_clock
-from .ui_min import ACCENT, BLOCK, SURFACE, px
+from .ui_min import ACCENT, BLOCK, px
 
 THUMB_W, THUMB_H = 120, 68
 PLACEHOLDER = "Cole o link do vídeo"
@@ -170,29 +170,35 @@ class MinDownload:
         self._view_msg = ""
         u = ui_min.unit(parent)
 
-        wrap = tk.Frame(parent, bg=BG)
-        wrap.pack(fill="both", expand=True, padx=px(parent, 16), pady=(px(parent, 2), px(parent, 16)))
-        self.btn = ui_min.PillButton(wrap, "Baixar", self.download, glyph="download", primary=True, height=44)
+        pad = px(parent, 16)
+        outer = tk.Frame(parent, bg=BG)
+        outer.pack(fill="both", expand=True, padx=pad, pady=(0, pad))
+        # embaixo, fixo: o progresso do download atual (quando há) e o botão principal azul
+        self.btn = ui_min.PillButton(outer, "Baixar", self.download, glyph="download", primary=True)
         self.btn.pack(side="bottom", fill="x")
-
-        card = ui_min.Card(wrap, fill=SURFACE, radius=16, padx=0, pady=0)
-        card.pack(side="top", fill="x")
-        f = self.body = card.inner
+        self.prog = tk.Frame(outer, bg=BG)
+        self.bar = ui_min.Progress(self.prog, height=4)
+        self.bar.pack(fill="x")
+        self.prog_text = tk.Label(self.prog, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.prog_text.pack(fill="x", pady=(px(parent, 4), 0))
+        self._prog_shown = False
+        self.scroll = ui_min.ScrollArea(outer)
+        self.scroll.pack(fill="both", expand=True)
+        f = self.body = self.scroll.inner
 
         # 1. link + colar
-        row = tk.Frame(f, bg=SURFACE)
-        row.pack(fill="x")
-        self.paste_btn = ui_min.RoundIcon(row, "paste", "Colar", self.paste, size=34)
+        row = tk.Frame(f, bg=BG)
+        row.pack(fill="x", pady=(0, pad))
+        self.paste_btn = ui_min.RoundIcon(row, "paste", "Colar", self.paste, size=36)
         self.paste_btn.pack(side="right", padx=(px(parent, 8), 0))
-        self.field = PillEntry(row, self.url, PLACEHOLDER)
+        self.field = PillEntry(row, self.url, PLACEHOLDER, height=36, radius=10)
         self.field.pack(side="left", fill="x", expand=True)
         self.field.entry.bind("<Return>", lambda e: self._fetch_now())
         self.url.trace_add("write", lambda *a: self._url_changed())
 
-        # 2. o vídeo
-        self.vcard = ui_min.Card(f, fill=BLOCK, radius=12, padx=10, pady=10)
-        self.vcard.pack(fill="x", pady=(px(parent, 12), 0))
-        v = self.vcard.inner
+        # 2. o vídeo (miniatura, título e duração · resolução)
+        g = ui_min.Group(f, "Vídeo").place()
+        v = g.row(pady=10)
         self.thumb = tk.Canvas(v, width=int(THUMB_W * u), height=int(THUMB_H * u), bg=BLOCK, highlightthickness=0)
         self.thumb.pack(side="left", anchor="n")
         self.text = tk.Frame(v, bg=BLOCK)
@@ -209,21 +215,27 @@ class MinDownload:
         self.text.bind("<Configure>", lambda e: self._fit_title())
         self._title_full = ""
 
-        # 3. Vídeo / Só áudio / Trecho
-        tags = tk.Frame(f, bg=SURFACE)
-        tags.pack(fill="x", pady=(px(parent, 12), 0))
-        self.t_video = ui_min.PillTag(tags, "Vídeo", "movie", lambda: self._mode(False), on=True)
-        self.t_audio = ui_min.PillTag(tags, "Só áudio", "music", lambda: self._mode(True))
-        self.t_trim = ui_min.PillTag(tags, "Trecho", "cut", self._toggle_trim)
-        for i, t in enumerate((self.t_video, self.t_audio, self.t_trim)):
-            t.pack(side="left", padx=(0 if i == 0 else px(parent, 6), 0))
+        # 3. DOWNLOAD: formato (Vídeo / Só áudio) e o interruptor do Trecho, que abre a escolha do trecho embaixo
+        g = self.opts = ui_min.Group(f, "Download").place()
+        r = g.row(pady=6)
+        tk.Label(r, text=tr("Formato"), bg=BLOCK, fg=TEXT, font=(FONT, 10)).pack(side="left")
+        self.fmt = ui_min.Segmented(r, (("video", "Vídeo"), ("audio", "Só áudio")),
+                                    lambda k: self._mode(k == "audio"), value="video")
+        self.fmt.pack(side="right")
+        self.trim_var = tk.BooleanVar(value=False)
+        self.trim_row = g.switch_row("Trecho", self.trim_var, command=self._trim_switched, icon="cut",
+                                     icon_bg=ui_min.ORANGE)
 
         # trecho: prévia do vídeo, barra de tempo (alças azuis + linha branca) e os botões do trecho
-        self.trim_box = tk.Frame(f, bg=SURFACE)
-        self.view = RoundView(self.trim_box, height=px(parent, 160))
+        i12 = px(parent, 12)
+        self.trim_box = tk.Frame(g.body, bg=BLOCK)
+        tk.Frame(self.trim_box, bg=ui_min.SEP, height=1).pack(fill="x", padx=(i12, 0))
+        tb = tk.Frame(self.trim_box, bg=BLOCK)
+        tb.pack(fill="x", padx=i12, pady=(i12, i12))
+        self.view = RoundView(tb, radius=8, height=px(parent, 160))
         self.view.pack(fill="x")
         self.view.bind("<Configure>", lambda e: self._view_resized(), add="+")
-        self.tbar = tk.Canvas(self.trim_box, height=px(parent, 40), bg=SURFACE, highlightthickness=0,
+        self.tbar = tk.Canvas(tb, height=px(parent, 40), bg=BLOCK, highlightthickness=0,
                               cursor="sb_h_double_arrow")
         self.tbar.pack(fill="x", pady=(px(parent, 8), 0))
         self.tbar.bind("<Configure>", lambda e: self._draw_bar())
@@ -231,26 +243,18 @@ class MinDownload:
         self.tbar.bind("<Button-1>", lambda e: self._bridged() and d._trim_press(e))
         self.tbar.bind("<B1-Motion>", lambda e: self._bridged() and d._trim_drag(e))
         self.tbar.bind("<ButtonRelease-1>", lambda e: self._bridged() and d._trim_release(e))
-        icons = tk.Frame(self.trim_box, bg=SURFACE)
-        icons.pack(fill="x", pady=(px(parent, 8), 0))
+        icons = tk.Frame(tb, bg=BLOCK)
+        icons.pack(fill="x", pady=(px(parent, 10), 0))
         self.i_play = ui_min.RoundIcon(icons, "play", "Tocar o trecho", self._play)
         self.i_start = ui_min.RoundIcon(icons, "\ue892", "Início aqui", lambda: self._set_here("start"))
         self.i_end = ui_min.RoundIcon(icons, "\ue893", "Fim aqui", lambda: self._set_here("end"))
         self.i_reset = ui_min.RoundIcon(icons, "\ue7a7", "Vídeo inteiro", self._reset)
         for i, btn in enumerate((self.i_play, self.i_start, self.i_end, self.i_reset)):
             btn.pack(side="left", padx=(0 if i == 0 else px(parent, 6), 0))
-        self.times = tk.Label(icons, text="", bg=SURFACE, fg=MUTED, font=(MONO, 9), anchor="e")
+        self.times = tk.Label(icons, text="", bg=BLOCK, fg=MUTED, font=(MONO, 9), anchor="e")
         self.times.pack(side="right")
         self.page.bind("<Unmap>", lambda e: e.widget is self.page and self._close_trim(), add="+")
         self.page.bind("<Map>", lambda e: e.widget is self.page and self.trim_on and self._open_trim(), add="+")
-
-        # 4. progresso do download atual
-        self.prog = tk.Frame(f, bg=SURFACE)
-        self.bar = ui_min.Progress(self.prog, height=6)
-        self.bar.pack(fill="x")
-        self.prog_text = tk.Label(self.prog, text="", bg=SURFACE, fg=MUTED, font=(FONT, 9), anchor="w")
-        self.prog_text.pack(fill="x", pady=(px(parent, 6), 0))
-        self._prog_shown = False
 
         self._show_empty()
         self._refresh_button()
@@ -393,16 +397,20 @@ class MinDownload:
     # ---------- opções ----------
     def _mode(self, audio):
         self.audio = audio
-        self.t_video.set_on(not audio)
-        self.t_audio.set_on(audio)
+        self.fmt.set("audio" if audio else "video")
+
+    def _trim_switched(self):
+        if self.trim_var.get() != self.trim_on:
+            self._toggle_trim()
 
     def _toggle_trim(self):
         self.trim_on, self._note = not self.trim_on, None
-        self.t_trim.set_on(self.trim_on)
+        if self.trim_var.get() != self.trim_on:
+            self.trim_var.set(self.trim_on)
         if self.trim_on:
             self.thumb.pack_forget()   # a prévia grande já mostra o vídeo: o cartão fica só com o título
             self.text.pack_configure(padx=0)
-            self.trim_box.pack(fill="x", pady=(px(self.page, 12), 0), after=self.t_video.master)
+            self.trim_box.pack(fill="x", after=self.trim_row)
             self._open_trim()
         else:
             self._close_trim()
@@ -605,7 +613,7 @@ class MinDownload:
         self._prog_full = text
         self.prog_text.config(text=self._fit_line(text), fg=color)
         if not self._prog_shown:
-            self.prog.pack(fill="x", pady=(px(self.page, 14), 0))
+            self.prog.pack(side="bottom", fill="x", pady=(px(self.page, 8), px(self.page, 10)), before=self.scroll)
             self._prog_shown = True
             self.root.after_idle(lambda: self.prog_text.config(text=self._fit_line(self._prog_full)))
 

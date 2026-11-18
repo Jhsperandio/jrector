@@ -97,6 +97,21 @@ FAIL_BG, FAIL_FG = _C.get("fail_bg", "#3a1630"), "#ff5ca8"
 FONT = "Segoe UI"
 MONO = "Consolas"
 
+# Estilo Apple (macOS, modo escuro) no tema padrão: fundo #1c1c1e, blocos agrupados #2c2c2e, linhas #3a3a3c, texto
+# #f2f2f7 / cinza #8e8e93, azul do sistema #0a84ff, verde/vermelho/laranja do sistema. A fonte é a Segoe UI Variable
+# (a mais parecida com a SF Pro da Apple) quando o Windows tem.
+APPLE = settings.CURRENT["theme"] == "black"
+if APPLE:
+    BG, PANEL, CARD, FIELD, BORDER = "#1c1c1e", "#2c2c2e", "#2c2c2e", "#1c1c1e", "#3a3a3c"
+    TEXT, MUTED = "#f2f2f7", "#8e8e93"
+    ACCENT, ACCENT_HOVER = "#0a84ff", "#409cff"
+    TAB_ON, TAB_ON_HOVER = "#636366", "#48484a"
+    ON_FG = "#ffffff"
+    MIN_LINE, MAX_LINE = "#ff453a", "#ff9f0a"
+    CUT_FG, MARGIN_FG = "#ff453a", "#30d158"
+    if os.path.exists(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "SegUIVar.ttf")):
+        FONT = "Segoe UI Variable Text"
+
 DB_TOP, DB_BOTTOM = 0.0, -80.0
 GUTTER = 46          # espaço da escala de dB à esquerda da forma de onda
 RULER = 22           # altura da régua de tempo

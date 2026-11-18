@@ -1,27 +1,37 @@
-"""Componentes do visual minimalista do Jrector: uma coluna estreita, cantos arredondados, ícones no lugar de nomes.
+"""Componentes do visual do Jrector no estilo Apple (macOS, modo escuro).
 
 Regras (as mesmas em todas as telas):
-  - um só botão de ação por tela, embaixo, dizendo o que faz (PillButton primary): contornado, cantos de 12 px;
-  - cartão 16 px de raio, blocos internos 12 px, botões secundários e chips em pílula;
-  - ícones da fonte de ícones do Windows (Segoe Fluent Icons; Segoe MDL2 Assets no Windows 10);
-  - azul só no que está escolhido e no botão principal; verde/vermelho só na conexão.
+  - título grande da tela em cima; as opções em blocos agrupados (#2c2c2e, cantos de 12 px) com linhas finas entre
+    elas e o nome da seção em cinza, em caixa alta, acima de cada bloco (Group);
+  - nome à esquerda, valor à direita em cinza; interruptores verdes; sliders finos com bolinha branca grande;
+    escolhas exclusivas num controle de segmentos (Segmented);
+  - um só botão principal por tela, azul preenchido, embaixo (PillButton primary); os secundários são cinza com
+    texto azul;
+  - ícones da fonte de ícones do Windows (Segoe Fluent Icons; Segoe MDL2 Assets no Windows 10), em quadradinhos
+    coloridos ao lado das opções (SettingIcon), como nos Ajustes da Apple.
 Tamanhos em px "de 100%": multiplique por unit (unit(root)) ao desenhar em Canvas.
 """
 import tkinter as tk
 from tkinter import font as tkfont
 
 from . import settings
-from .app import (ACCENT, BG, BORDER, CARD, FONT, MONO, MUTED, ON_FG, PANEL, TAB_ON, TEXT, G,
+from .app import (ACCENT, ACCENT_HOVER, BG, BORDER, CARD, FONT, MONO, MUTED, PANEL, TAB_ON, TEXT, G,
                   Slider, Tooltip, _mix, round_rect, tr)
 
-# cores do visual (derivadas do tema escolhido)
-SURFACE = BG             # fundo da tela: a própria janela é o cartão (nenhuma tela ganha outro por cima)
-BLOCK = CARD             # blocos internos (onda, números, linhas de lista)
-OK, BAD = "#3fae6f", "#e5483f"
+# cores do sistema (Apple, modo escuro)
+SURFACE = BG             # fundo da janela
+BLOCK = CARD             # blocos agrupados (onda, seções, linhas de lista)
+SEP = BORDER             # linha fina entre as opções de um bloco
+FILL3 = G("#48484a")     # trilho do slider, interruptor desligado
+FILL4 = G("#3a3a3c")     # botões redondos, teclas
+GREEN, RED, ORANGE, YELLOW = "#30d158", "#ff453a", "#ff9f0a", "#ffd60a"
+PURPLE, INDIGO, TEAL, PINK = "#bf5af2", "#5e5ce6", "#64d2ff", "#ff375f"
+OK, BAD = GREEN, RED
 OK_BG, BAD_BG = _mix(PANEL, OK, 0.18), _mix(PANEL, BAD, 0.18)
-CUT = "#e24b4a"          # trecho que sai
-LINE = G("#3a3a3a")      # contorno dos quadrados de ícone, das teclas e dos botões
+CUT = RED                # trecho que sai
+LINE = SEP               # (nome antigo)
 LINE_HOVER = G("#5a5a5a")
+SECONDARY = "#aeaeb2"    # ícone de segmento não escolhido
 
 ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
 GLYPH = {
@@ -31,7 +41,8 @@ GLYPH = {
     "keyboard": "", "plus": "", "close": "", "search": "", "light": "",
     "strong": "", "folder": "", "refresh": "", "gallery": "", "flag": "",
     "timer": "", "list": "", "check": "", "tune": "", "open": "",
-    "language": "",
+    "language": "", "swap": "", "wand": "", "sparkle": "", "minus": "",
+    "fullscreen": "",
 }
 _family = None
 
@@ -65,8 +76,17 @@ def label(parent, text, bg, fg=TEXT, size=10, bold=False, **kw):
 
 
 def caption(parent, text, bg):
-    """rótulo pequeno e discreto acima de um grupo (sentence case, sem caixa alta)"""
+    """rótulo pequeno e discreto (cinza)"""
     return tk.Label(parent, text=tr(text), bg=bg, fg=MUTED, font=(FONT, 9), anchor="w")
+
+
+def large_title(parent, text, bg=BG, sub=""):
+    """Título grande da tela (como os apps da Apple) e, embaixo, uma linha cinza opcional. Devolve (título, sub)."""
+    t = tk.Label(parent, text=tr(text), bg=bg, fg=TEXT, font=(FONT, 17, "bold"), anchor="w")
+    t.pack(fill="x")
+    s = tk.Label(parent, text=sub, bg=bg, fg=MUTED, font=(FONT, 9), anchor="w")
+    s.pack(fill="x", pady=(0, px(parent, 10)))
+    return t, s
 
 
 class _Canvas(tk.Canvas):
@@ -93,8 +113,229 @@ class _Canvas(tk.Canvas):
         pass
 
 
+# ---------- janela ----------
+class TrafficLights(_Canvas):
+    """Os três botões da janela do Mac: fechar (vermelho), minimizar (amarelo), maximizar (verde). Passando o mouse
+    sobre eles, aparecem os símbolos (×, −, +)."""
+    COLORS = (("#ff5f57", "#4d0000", "×"), ("#febc2e", "#5c3a00", "−"), ("#28c840", "#0a4d00", "+"))
+
+    def __init__(self, parent, on_close, on_min, on_zoom):
+        super().__init__(parent, 56, 14, cursor="arrow")
+        self.actions = (on_close, on_min, on_zoom)
+        self.bind("<ButtonRelease-1>", self._click)
+        self.draw()
+
+    def _hit(self, x):
+        i = int(x / (20 * self.u))
+        return i if 0 <= i < 3 else None
+
+    def _click(self, e):
+        i = self._hit(e.x)
+        if i is not None:
+            self.actions[i]()
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.size()
+        r = 6 * self.u
+        for i, (fill, mark, sym) in enumerate(self.COLORS):
+            cx, cy = r + 1 + i * 20 * self.u, h / 2
+            self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=fill, outline=_mix(fill, "#000000", 0.18))
+            if self.hover:
+                self.create_text(cx, cy - 0.5 * self.u, text=sym, fill=mark, font=(FONT, 8, "bold"))
+
+
+class NavSegments(_Canvas):
+    """Barra de navegação como o controle de segmentos da Apple: um trilho escuro, um ícone por tela e o
+    escolhido num segmento mais claro."""
+
+    def __init__(self, parent, items, command, seg=(30, 24)):
+        self.items, self.command, self.seg = items, command, seg   # items: [(key, glyph, tip)]
+        super().__init__(parent, len(items) * (seg[0] + 2) + 2, seg[1] + 4)
+        self.on, self.hot = None, None
+        self.bind("<Motion>", self._motion)
+        self.bind("<Leave>", lambda e: self._set_hot(None), add="+")
+        self.bind("<ButtonRelease-1>", self._click)
+        self._tip = Tooltip(self, "")
+        self.draw()
+
+    def _index(self, x):
+        i = int((x - 2 * self.u) / ((self.seg[0] + 2) * self.u))
+        return i if 0 <= i < len(self.items) else None
+
+    def _set_hot(self, i):
+        if i != self.hot:
+            self.hot = i
+            self._tip.text = tr(self.items[i][2]) if i is not None else ""
+            self.draw()
+
+    def _motion(self, e):
+        self._set_hot(self._index(e.x))
+
+    def _click(self, e):
+        i = self._index(e.x)
+        if i is not None:
+            self.command(self.items[i][0])
+
+    def set_on(self, key):
+        if key != self.on:
+            self.on = key
+            self.draw()
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.size()
+        u = self.u
+        round_rect(self, 0, 0, w, h, 8 * u, fill=BG, outline=BG)
+        sw, sh = self.seg[0] * u, self.seg[1] * u
+        for i, (key, glyph, _) in enumerate(self.items):
+            x0 = 2 * u + i * (sw + 2 * u)
+            on = key == self.on
+            if on or i == self.hot:
+                fill = TAB_ON if on else FILL4
+                round_rect(self, x0, 2 * u, x0 + sw, 2 * u + sh, 6 * u, fill=fill, outline=fill)
+            self.create_text(x0 + sw / 2, h / 2, text=GLYPH.get(glyph, glyph), fill="#ffffff" if on else SECONDARY,
+                             font=(icon_font(self), 11))
+
+
+class StatusPill(_Canvas):
+    """Cápsula "● Pr": verde com o editor conectado, vermelha sem."""
+
+    def __init__(self, parent, text="Pr", ok=False):
+        super().__init__(parent, 46, 20, cursor="arrow")
+        self.text, self.ok = text, ok
+        self.tip = Tooltip(self, "")
+        self.draw()
+
+    def set(self, text, ok, tip=""):
+        if (text, ok) != (self.text, self.ok):
+            self.text, self.ok = text, ok
+            self.draw()
+        self.tip.text = tip
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.size()
+        color, bg = (OK, OK_BG) if self.ok else (BAD, BAD_BG)
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, (h - 1) / 2, fill=bg, outline=bg)
+        self.create_text(w / 2, h / 2, text="● " + self.text, fill=color, font=(FONT, 8, "bold"))
+
+
+# ---------- blocos agrupados ----------
+class Group(tk.Frame):
+    """Seção agrupada dos Ajustes da Apple: o nome da seção em cinza, caixa alta, e um bloco arredondado com as
+    linhas separadas por um fio fino. row() devolve o frame de uma linha nova (fundo do bloco)."""
+
+    def __init__(self, parent, title="", bg=BG, pady=(0, 16)):
+        super().__init__(parent, bg=bg)
+        self.u = unit(parent)
+        if title:
+            tk.Label(self, text=tr(title).upper(), bg=bg, fg=MUTED, font=(FONT, 8),
+                     anchor="w").pack(fill="x", padx=int(12 * self.u), pady=(0, int(5 * self.u)))
+        self.card = Card(self, BLOCK, radius=12, padx=0, pady=0)
+        self.card.pack(fill="x")
+        self.body = self.card.inner
+        self._rows = 0
+        self._pady = pady
+
+    def place(self, **kw):   # (pack com o espaço padrão entre seções)
+        self.pack(fill="x", pady=self._pady, **kw)
+        return self
+
+    def row(self, pady=8, sep=True):
+        if self._rows and sep:
+            tk.Frame(self.body, bg=SEP, height=1).pack(fill="x", padx=(int(12 * self.u), 0))
+        self._rows += 1
+        r = tk.Frame(self.body, bg=BLOCK)
+        r.pack(fill="x", padx=int(12 * self.u), pady=int(pady * self.u))
+        return r
+
+    def value_row(self, text, value="", color=MUTED, icon=None, icon_bg=INDIGO):
+        """linha "Nome ........ valor"; devolve o Label do valor"""
+        r = self.row()
+        if icon:
+            SettingIcon(r, icon, icon_bg).pack(side="left", padx=(0, int(10 * self.u)))
+        tk.Label(r, text=tr(text), bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w").pack(side="left")
+        v = tk.Label(r, text=value, bg=BLOCK, fg=color, font=(FONT, 10))
+        v.pack(side="right")
+        return v
+
+    def switch_row(self, text, variable, command=None, icon=None, icon_bg=INDIGO):
+        r = self.row(pady=6)
+        if icon:
+            SettingIcon(r, icon, icon_bg).pack(side="left", padx=(0, int(10 * self.u)))
+        tk.Label(r, text=tr(text), bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w").pack(side="left")
+        sw = Switch(r, variable, command=command)
+        sw.pack(side="right")
+        return r
+
+    def slider_row(self, variable, lo, hi, step):
+        r = self.row(pady=0, sep=False)   # na mesma célula da linha de cima (nome e valor)
+        r.pack_configure(pady=(0, int(6 * self.u)))
+        s = MinSlider(r, variable, lo, hi, step, BLOCK)
+        s.pack(fill="x")
+        return s
+
+
+class SettingIcon(_Canvas):
+    """Ícone branco num quadradinho colorido de cantos arredondados (como nos Ajustes da Apple)."""
+
+    def __init__(self, parent, glyph, color=INDIGO, size=24):
+        super().__init__(parent, size, size, cursor="arrow")
+        self.glyph, self.color = GLYPH.get(glyph, glyph), color
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.size()
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 6 * self.u, fill=self.color, outline=self.color)
+        self.create_text(w / 2, h / 2, text=self.glyph, fill="#ffffff", font=(icon_font(self), 10))
+
+
+class Segmented(_Canvas):
+    """Controle de segmentos: opções exclusivas num trilho escuro, a escolhida num segmento cinza-claro.
+    options: [(key, texto)]; command(key)."""
+
+    def __init__(self, parent, options, command, value=None, height=26, min_seg=0):
+        self.options, self.command, self.value = [(k, tr(t)) for k, t in options], command, value
+        f = tkfont.Font(root=parent, font=(FONT, 9, "bold"))
+        u = unit(parent)
+        self.seg_w = max([f.measure(t) for _, t in self.options] + [0]) / u + 22
+        self.seg_w = max(self.seg_w, min_seg)
+        super().__init__(parent, len(self.options) * self.seg_w + 4, height)
+        self.bind("<ButtonRelease-1>", self._click)
+        self.draw()
+
+    def _click(self, e):
+        i = int((e.x - 2 * self.u) / (self.seg_w * self.u))
+        if 0 <= i < len(self.options):
+            self.set(self.options[i][0])
+            if self.command:
+                self.command(self.options[i][0])
+
+    def set(self, value):
+        if value != self.value:
+            self.value = value
+            self.draw()
+
+    def draw(self):
+        self.delete("all")
+        w, h = self.size()
+        u = self.u
+        round_rect(self, 0, 0, w, h, 8 * u, fill=BG, outline=BG)
+        sw = (w - 4 * u) / max(1, len(self.options))
+        for i, (key, text) in enumerate(self.options):
+            x0 = 2 * u + i * sw
+            on = key == self.value
+            if on:
+                round_rect(self, x0, 2 * u, x0 + sw, h - 2 * u, 6 * u, fill=TAB_ON, outline=TAB_ON)
+            self.create_text(x0 + sw / 2, h / 2, text=text, fill="#ffffff" if on else SECONDARY,
+                             font=(FONT, 9, "bold" if on else "normal"))
+
+
+# ---------- botões ----------
 class IconTile(_Canvas):
-    """Quadrado arredondado com um ícone e fundo escuro próprio; azul quando é a tela aberta."""
+    """Quadrado arredondado com um ícone (usado nas fileiras de ferramentas)."""
 
     def __init__(self, parent, glyph, tip, command, size=(38, 34), glyph_size=13):
         super().__init__(parent, *size)
@@ -111,16 +352,13 @@ class IconTile(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        if self.on:
-            fill, outline, fg = ACCENT, ACCENT, ON_FG
-        else:
-            fill, outline, fg = (TAB_ON if self.hover else BG), (LINE_HOVER if self.hover else LINE), TEXT
-        round_rect(self, 1, 1, w - 1, h - 1, 9 * self.u, fill=fill, outline=outline)
-        self.create_text(w / 2, h / 2, text=self.glyph, fill=fg, font=(icon_font(self), self.glyph_size))
+        fill = TAB_ON if self.on else (FILL3 if self.hover else FILL4)
+        round_rect(self, 1, 1, w - 1, h - 1, 8 * self.u, fill=fill, outline=fill)
+        self.create_text(w / 2, h / 2, text=self.glyph, fill="#ffffff", font=(icon_font(self), self.glyph_size))
 
 
 class RoundIcon(_Canvas):
-    """Botão redondo só com ícone (ouvir, colar, exportar o LUT…)."""
+    """Botão redondo cinza só com ícone (ouvir, colar, exportar o LUT…)."""
 
     def __init__(self, parent, glyph, tip, command, size=32, glyph_size=11):
         super().__init__(parent, size, size)
@@ -143,19 +381,20 @@ class RoundIcon(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        fill = TAB_ON if self.hover and self.enabled else BG
-        self.create_oval(1, 1, w - 1, h - 1, fill=fill, outline=LINE_HOVER if self.hover else LINE)
-        self.create_text(w / 2, h / 2, text=self.glyph, fill=TEXT if self.enabled else G("#5e5e5e"),
+        fill = FILL3 if self.hover and self.enabled else FILL4
+        self.create_oval(1, 1, w - 1, h - 1, fill=fill, outline=fill)
+        self.create_text(w / 2, h / 2, text=self.glyph, fill=ACCENT if self.enabled else G("#5e5e5e"),
                          font=(icon_font(self), self.glyph_size))
 
 
 class PillButton(_Canvas):
-    """Botão em pílula. primary=True é o botão azul da tela (um só por tela); expand=True ocupa a largura."""
+    """Botão da Apple: primary=True é o botão principal (azul preenchido, texto branco em negrito, um só por tela);
+    os outros são cinza com texto azul. Cantos de 10 px."""
 
-    def __init__(self, parent, text, command, glyph=None, primary=False, height=42, size=11, min_width=0):
+    def __init__(self, parent, text, command, glyph=None, primary=False, height=40, size=11, min_width=0):
         self.text, self.glyph, self.primary, self.command, self.fsize = tr(text), GLYPH.get(glyph, glyph), primary, \
             command, size
-        f = tkfont.Font(root=parent, font=(FONT, size, "bold" if primary else "normal"))
+        f = tkfont.Font(root=parent, font=(FONT, size, "bold"))
         u = unit(parent)
         w = max(min_width * u, f.measure(self.text) + (28 if glyph else 0) * u + 36 * u) / u
         super().__init__(parent, w, height)
@@ -189,13 +428,17 @@ class PillButton(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        fill = TAB_ON if self.hover and self.enabled else BG
-        outline = LINE_HOVER if self.hover and self.enabled else (G("#4a4a4a") if self.primary else LINE)
-        fg = (ON_FG if self.primary else TEXT) if self.enabled else G("#5e5e5e")
+        if self.primary:
+            fill = ACCENT_HOVER if self.hover and self.enabled else ACCENT
+            fg = "#ffffff"
+            if not self.enabled:
+                fill, fg = _mix(ACCENT, BG, 0.55), _mix("#ffffff", BG, 0.4)
+        else:
+            fill = FILL4 if self.hover and self.enabled else BLOCK
+            fg = ACCENT if self.enabled else G("#5e5e5e")
         if self.pressed:
             fill = _mix(fill, "#000000", 0.2)
-        radius = 12 * self.u if self.primary else (h - 2) / 2
-        round_rect(self, 1, 1, w - 1, h - 1, radius, fill=fill, outline=outline)
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 10 * self.u, fill=fill, outline=fill)
         font = (FONT, self.fsize, "bold" if self.primary else "normal")
         if self.glyph:
             tw = tkfont.Font(root=self, font=font).measure(self.text)
@@ -208,9 +451,9 @@ class PillButton(_Canvas):
 
 
 class PillTag(_Canvas):
-    """Opção em pílula com ícone (Vídeo / Só áudio / Trecho): azul-claro quando escolhida."""
+    """Opção com ícone (Vídeo / Só áudio / Trecho): segmento cinza-claro quando escolhida."""
 
-    def __init__(self, parent, text, glyph, command, on=False, height=30):
+    def __init__(self, parent, text, glyph, command, on=False, height=28):
         self.text, self.glyph, self.command, self.on = tr(text), GLYPH.get(glyph, glyph), command, on
         f = tkfont.Font(root=parent, font=(FONT, 9))
         u = unit(parent)
@@ -226,17 +469,16 @@ class PillTag(_Canvas):
         self.delete("all")
         w, h = self.size()
         if self.on:
-            fill, outline, fg = _mix(SURFACE, ACCENT, 0.22), _mix(SURFACE, ACCENT, 0.5), _mix(ACCENT, "#ffffff", 0.35)
+            fill, fg = TAB_ON, "#ffffff"
         else:
-            fill, outline, fg = (TAB_ON if self.hover else SURFACE), BORDER, MUTED if not self.hover else TEXT
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=fill, outline=outline)
+            fill, fg = (FILL3 if self.hover else FILL4), SECONDARY
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 8 * self.u, fill=fill, outline=fill)
         self.create_text(16 * self.u, h / 2, text=self.glyph, fill=fg, font=(icon_font(self), 9))
         self.create_text(28 * self.u, h / 2, text=self.text, fill=fg, font=(FONT, 9), anchor="w")
 
 
 class Chip(_Canvas):
-    """Quadradinho escolhível (12 px de raio). draw_icon(canvas, x0, y0, x1, y1, color) desenha o conteúdo;
-    sem ele, usa o glyph."""
+    """Quadradinho escolhível. draw_icon(canvas, x0, y0, x1, y1, color) desenha o conteúdo; sem ele, usa o glyph."""
 
     def __init__(self, parent, tip, command, glyph=None, draw_icon=None, size=(46, 40), on=False):
         super().__init__(parent, *size)
@@ -253,10 +495,10 @@ class Chip(_Canvas):
         self.delete("all")
         w, h = self.size()
         if self.on:
-            fill, outline, fg, width = _mix(SURFACE, ACCENT, 0.16), ACCENT, _mix(ACCENT, "#ffffff", 0.3), 2
+            fill, fg = TAB_ON, "#ffffff"
         else:
-            fill, outline, fg, width = (TAB_ON if self.hover else SURFACE), BORDER, TEXT if self.hover else MUTED, 1
-        round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, 12 * self.u, fill=fill, outline=outline, width=width)
+            fill, fg = (FILL3 if self.hover else FILL4), SECONDARY
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 10 * self.u, fill=fill, outline=fill)
         if self.draw_icon:
             m = 11 * self.u
             self.draw_icon(self, m, m, w - m, h - m, fg)
@@ -265,7 +507,7 @@ class Chip(_Canvas):
 
 
 class Card(tk.Canvas):
-    """Bloco arredondado de fundo próprio; os filhos vão em .inner. radius 16 = cartão, 12 = bloco interno."""
+    """Bloco arredondado de fundo próprio; os filhos vão em .inner."""
 
     def __init__(self, parent, fill=BLOCK, radius=12, padx=12, pady=10, outline=None):
         super().__init__(parent, bg=parent.cget("bg"), highlightthickness=0, width=1, height=1)
@@ -284,53 +526,29 @@ class Card(tk.Canvas):
     def _redraw(self, _=None):
         w, h = self.winfo_width(), self.winfo_height()
         self.delete("bg")
-        round_rect(self, 1, 1, w - 1, h - 1, self.radius, fill=self.fill, outline=self.outline or self.fill,
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, self.radius, fill=self.fill, outline=self.outline or self.fill,
                    tags="bg")
         self.tag_lower("bg")
         self.itemconfigure(self._win, width=max(1, w - 2 * self.padx))
 
 
-class Metric(Card):
-    """Número de resumo: rótulo pequeno em cima, valor grande embaixo."""
+class Metric(tk.Frame):
+    """Número de resumo à Apple: rótulo cinza pequeno e o número grande, centralizados, sem caixa."""
 
     def __init__(self, parent, title, value="—"):
-        super().__init__(parent, BLOCK, radius=12, padx=12, pady=9)
-        tk.Label(self.inner, text=tr(title), bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="w").pack(fill="x")
-        self.value = tk.Label(self.inner, text=value, bg=BLOCK, fg=TEXT, font=(FONT, 15, "bold"), anchor="w")
-        self.value.pack(fill="x")
+        super().__init__(parent, bg=parent.cget("bg"))
+        tk.Label(self, text=tr(title), bg=self.cget("bg"), fg=MUTED, font=(FONT, 9)).pack()
+        self.value = tk.Label(self, text=value, bg=self.cget("bg"), fg=TEXT, font=(FONT, 15, "bold"))
+        self.value.pack()
 
-    def set(self, value):
-        self.value.config(text=value)
-
-
-class StatusPill(_Canvas):
-    """"Pr" verde quando o editor está conectado, vermelho quando não."""
-
-    def __init__(self, parent, text="Pr", ok=False):
-        super().__init__(parent, 44, 24, cursor="arrow")
-        self.text, self.ok = text, ok
-        self.tip = Tooltip(self, "")
-        self.draw()
-
-    def set(self, text, ok, tip=""):
-        if (text, ok) != (self.text, self.ok):
-            self.text, self.ok = text, ok
-            self.draw()
-        self.tip.text = tip
-
-    def draw(self):
-        self.delete("all")
-        w, h = self.size()
-        color, bg = (OK, OK_BG) if self.ok else (BAD, BAD_BG)
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=bg, outline=bg)
-        self.create_oval(10 * self.u, h / 2 - 3 * self.u, 16 * self.u, h / 2 + 3 * self.u, fill=color, outline=color)
-        self.create_text(29 * self.u, h / 2, text=self.text, fill=color, font=(FONT, 9, "bold"))
+    def set(self, value, color=TEXT):
+        self.value.config(text=value, fg=color)
 
 
 class KeyCap(_Canvas):
-    """Tecla (Ctrl + Espaço) num quadradinho de fonte mono; clicável para gravar outra."""
+    """Tecla (Ctrl + Espaço) num quadradinho cinza; clicável para gravar outra."""
 
-    def __init__(self, parent, text, command=None, height=26):
+    def __init__(self, parent, text, command=None, height=24):
         self.text, self.command, self.recording = text, command, False
         super().__init__(parent, self._width_for(parent, text), height, cursor="hand2" if command else "arrow")
         self.bind("<ButtonRelease-1>", lambda e: self.command and self.command())
@@ -338,7 +556,7 @@ class KeyCap(_Canvas):
 
     @staticmethod
     def _width_for(parent, text):
-        return (tkfont.Font(root=parent, font=(MONO, 9, "bold")).measure(text) + 22 * unit(parent)) / unit(parent)
+        return (tkfont.Font(root=parent, font=(MONO, 9)).measure(text) + 20 * unit(parent)) / unit(parent)
 
     def set(self, text, recording=False):
         self.text, self.recording = text, recording
@@ -348,16 +566,16 @@ class KeyCap(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        outline = ACCENT if self.recording else (TEXT if self.hover and self.command else G("#6a6a6a"))
-        round_rect(self, 1, 1, w - 1, h - 1, 8 * self.u, fill=BG, outline=outline)
-        self.create_text(w / 2, h / 2, text=self.text, fill=ACCENT if self.recording else TEXT,
-                         font=(MONO, 9, "bold"))
+        fill = FILL3 if self.hover and self.command else FILL4
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 6 * self.u, fill=fill,
+                   outline=ACCENT if self.recording else fill)
+        self.create_text(w / 2, h / 2, text=self.text, fill=ACCENT if self.recording else TEXT, font=(MONO, 9))
 
 
 class Progress(tk.Canvas):
-    """Barra fina em pílula."""
+    """Barra fina."""
 
-    def __init__(self, parent, height=6):
+    def __init__(self, parent, height=4):
         super().__init__(parent, height=int(height * unit(parent)), bg=parent.cget("bg"), highlightthickness=0)
         self.value = 0.0
         self.bind("<Configure>", lambda e: self.draw())
@@ -369,17 +587,17 @@ class Progress(tk.Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.winfo_width(), self.winfo_height()
-        round_rect(self, 0, 0, w, h, h / 2, fill=BLOCK, outline=BLOCK)
+        round_rect(self, 0, 0, w, h, h / 2, fill=FILL3, outline=FILL3)
         if self.value > 0:
             x = max(h, w * self.value)
             round_rect(self, 0, 0, x, h, h / 2, fill=ACCENT, outline=ACCENT)
 
 
 class Switch(_Canvas):
-    """Interruptor em pílula (34 × 20): azul ligado, cinza desligado, bolinha branca."""
+    """Interruptor da Apple (42 × 26): verde ligado, cinza desligado, bolinha branca."""
 
     def __init__(self, parent, variable, command=None):
-        super().__init__(parent, 34, 20)
+        super().__init__(parent, 42, 26)
         self.var, self.command = variable, command
         self.pos = 1.0 if variable.get() else 0.0
         self.bind("<ButtonRelease-1>", self._click)
@@ -404,24 +622,24 @@ class Switch(_Canvas):
     def draw(self):
         self.delete("all")
         w, h = self.size()
-        fill = _mix(G("#4a4a4a"), ACCENT, self.pos)
+        fill = _mix(FILL3, GREEN, self.pos)
         round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, h / 2, fill=fill, outline=fill)
-        r = h / 2 - 3 * self.u
+        r = h / 2 - 2 * self.u
         x = h / 2 + self.pos * (w - h)
         self.create_oval(x - r, h / 2 - r, x + r, h / 2 + r, fill="#ffffff", outline="#ffffff")
 
 
 class MinSlider(Slider):
-    """Slider do mockup: trilho de 4 px, parte azul e bolinha branca de 16 px."""
+    """Slider da Apple: trilho fino, parte azul e bolinha branca grande (20 px)."""
 
     def __init__(self, parent, variable, lo, hi, step, bg):
         super().__init__(parent, variable, lo, hi, step, bg, height=14)
         self.u = unit(parent)
-        self.config(height=int(20 * self.u))
-        self.knob = 7.0
+        self.config(height=int(24 * self.u))
+        self.knob = 10.0
 
     def _grow(self, size):
-        self.knob = {3.5: 7.0, 4.5: 8.0, 5.5: 8.5}.get(size, size)
+        self.knob = {3.5: 10.0, 4.5: 10.5, 5.5: 11.0}.get(size, size)
         self.draw()
 
     def draw(self):
@@ -430,16 +648,15 @@ class MinSlider(Slider):
         cy, u = h / 2, self.u
         frac = (min(self.hi, max(self.lo, self._value())) - self.lo) / (self.hi - self.lo)
         x = 11 + frac * (w - 22)
-        round_rect(self, 11 - 2 * u, cy - 2 * u, w - 11 + 2 * u, cy + 2 * u, 2 * u, fill=G("#3a3a3a"),
-                   outline=G("#3a3a3a"))
+        round_rect(self, 11 - 2 * u, cy - 2 * u, w - 11 + 2 * u, cy + 2 * u, 2 * u, fill=FILL3, outline=FILL3)
         if x > 11:
             round_rect(self, 11 - 2 * u, cy - 2 * u, x, cy + 2 * u, 2 * u, fill=ACCENT, outline=ACCENT)
         k = self.knob * u
-        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline=G("#9a9a9a"))
+        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline="#c7c7cc")
 
 
 def icon_slider(parent, variable, lo, hi, step, left, right, bg, left_tip="", right_tip=""):
-    """Slider com um ícone de cada lado (Leve … Forte). Devolve a linha."""
+    """Slider com um ícone de cada lado. Devolve a linha."""
     row = tk.Frame(parent, bg=bg)
     glyph_label(row, left, bg, tip=left_tip).pack(side="left")
     s = MinSlider(row, variable, lo, hi, step, bg)
@@ -450,16 +667,50 @@ def icon_slider(parent, variable, lo, hi, step, left, right, bg, left_tip="", ri
 
 
 def switch_row(parent, variable, glyph, text, bg, command=None):
-    """Interruptor + ícone + nome (o nome fica: um interruptor sem nome não diz o que faz)."""
+    """Nome à esquerda e o interruptor à direita (como nos Ajustes)."""
     row = tk.Frame(parent, bg=bg)
-    Switch(row, variable, command=command).pack(side="left")
-    glyph_label(row, glyph, bg, fg=TEXT, size=11).pack(side="left", padx=(8, 6))
+    if glyph:
+        glyph_label(row, glyph, bg, fg=TEXT, size=11).pack(side="left", padx=(0, 8))
     tk.Label(row, text=tr(text), bg=bg, fg=TEXT, font=(FONT, 10)).pack(side="left")
+    Switch(row, variable, command=command).pack(side="right")
     return row
 
 
+# ---------- rolagem ----------
+class ScrollArea(tk.Frame):
+    """Área que rola com a roda do mouse quando o conteúdo não cabe (os blocos da tela vão em .inner). A roda vale
+    em qualquer ponto da área, menos sobre widgets que usam a roda para outra coisa (marque-os com
+    widget.own_wheel = True; ex.: a onda do Autocut, que dá zoom)."""
+
+    def __init__(self, parent, bg=BG):
+        super().__init__(parent, bg=bg)
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas, bg=bg)
+        self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", lambda e: self.canvas.config(scrollregion=(0, 0, e.width, e.height)))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
+        self.bind_all("<MouseWheel>", self._wheel, add="+")
+
+    def _wheel(self, e):
+        w = self.winfo_containing(e.x_root, e.y_root)
+        if w is None or not self.winfo_ismapped():
+            return
+        node = w
+        while node is not None:
+            if getattr(node, "own_wheel", False):
+                return
+            if node is self:
+                break
+            node = getattr(node, "master", None)
+        if node is not self:
+            return
+        if self.inner.winfo_height() > self.canvas.winfo_height():
+            self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+
+
 def screen(parent):
-    """Cartão da tela (16 px de raio) preenchendo a página; devolve o frame onde a tela se monta."""
+    """Área da tela com a margem padrão; devolve o frame onde a tela se monta."""
     outer = tk.Frame(parent, bg=BG)
-    outer.pack(fill="both", expand=True, padx=px(parent, 12), pady=(px(parent, 4), px(parent, 12)))
+    outer.pack(fill="both", expand=True, padx=px(parent, 16), pady=(px(parent, 4), px(parent, 12)))
     return outer

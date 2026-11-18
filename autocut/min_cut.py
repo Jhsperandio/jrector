@@ -17,7 +17,7 @@ from .engine import STEP
 from .app import (ACCENT, AUDIO_CLIP, BG, DND_FILES, FIELD, EDITOR_NAMES, FONT, MAX_LINE, MIN_LINE, MUTED, TEXT,
                   VIDEO_CLIP, G, _mix,
                   draw_crossfade, fmt_time, round_rect, tr)
-from .ui_min import BLOCK, CUT, Card, PillButton, RoundIcon, Switch, glyph_label, px, switch_row
+from .ui_min import BLOCK, CUT, PillButton, RoundIcon, Switch, px
 
 KEPT = G("#888780")                  # barras do que fica
 CUT_BAND = _mix(BLOCK, CUT, 0.16)    # faixa vermelha translúcida atrás do que sai
@@ -43,15 +43,22 @@ class MinCut:
         self._name_sig = None
 
         pad = px(parent, 16)
-        body = tk.Frame(parent, bg=BG)
-        body.pack(fill="both", expand=True, padx=pad, pady=(px(parent, 4), pad))
-        self.body = body
+        outer = tk.Frame(parent, bg=BG)
+        outer.pack(fill="both", expand=True, padx=pad, pady=(0, pad))
+        # embaixo, fixo: o aviso curto e o botão principal (azul, como na Apple)
+        self.btn = PillButton(outer, "Aplicar no Premiere", self._apply, glyph="cut", primary=True)
+        self.btn.pack(side="bottom", fill="x")
+        self.note = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                             wraplength=px(parent, 330))
+        self.note.pack(side="bottom", fill="x", pady=(px(parent, 6), px(parent, 6)))
+        scroll = ui_min.ScrollArea(outer)
+        scroll.pack(fill="both", expand=True)
+        body = self.body = scroll.inner
 
-        # 1. arquivo · duração … ouvir
+        # 1. arquivo · duração … ouvir (a linha cinza embaixo do título)
         head = tk.Frame(body, bg=BG)
         head.pack(fill="x")
-        glyph_label(head, "movie", BG, fg=TEXT, size=12).pack(side="left")
-        self.play = RoundIcon(head, "play", "Ouvir resultado", self._toggle_play)
+        self.play = RoundIcon(head, "play", "Ouvir resultado", self._toggle_play, size=28, glyph_size=10)
         self.play.pack(side="right")
         self.nav = tk.Frame(head, bg=BG)       # ◂ 1/3 ▸ só com mais de um arquivo
         self.btn_prev = RoundIcon(self.nav, PREV, "Arquivo anterior", lambda: self._step_file(-1), size=24,
@@ -62,16 +69,17 @@ class MinCut:
         self.btn_next = RoundIcon(self.nav, NEXT, "Próximo arquivo", lambda: self._step_file(1), size=24,
                                   glyph_size=8)
         self.btn_next.pack(side="left")
-        self.name = tk.Label(head, text="", bg=BG, fg=TEXT, font=(FONT, 10), anchor="w")
-        self.name.pack(side="left", padx=(px(parent, 8), 0))
-        self.dur = tk.Label(head, text="", bg=BG, fg=MUTED, font=(FONT, 10), anchor="w")
+        self.name = tk.Label(head, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.name.pack(side="left")
+        self.dur = tk.Label(head, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
         self.dur.pack(side="left")
         self.head = head
         head.bind("<Configure>", lambda e: self._paint_name(force=True))
 
-        # 2. onda com os cortes
+        # 2. onda com os cortes (a roda do mouse aqui dá zoom, não rola a tela)
         self.wave = tk.Canvas(body, height=px(parent, 90), width=1, bg=BG, highlightthickness=0)
-        self.wave.pack(fill="x", pady=(px(parent, 12), 0))
+        self.wave.own_wheel = True
+        self.wave.pack(fill="x", pady=(px(parent, 10), px(parent, 18)))
         self.wave.bind("<Configure>", lambda e: self._paint_wave(force=True))
         self.wave.bind("<ButtonRelease-1>", self._wave_click)
         # zoom: roda do mouse (no ponto do mouse); arrastar anda pela onda; duplo clique volta a mostrar tudo
@@ -85,117 +93,79 @@ class MinCut:
         self.wave.bind("<ButtonRelease-2>", lambda e: (setattr(self, "_pan", None), self.wave.config(cursor="")))
         self._ph_job = None          # relógio do marcador do que está tocando
 
-        # 3. pausa mínima: só pausas (abaixo do volume mínimo) mais longas que isso são cortadas (ms do Autocut).
-        # Substitui o antigo controle de intensidade (os cinco ritmos), que mexia em tudo de uma vez.
-        pz = tk.Frame(body, bg=BG)
-        pz.pack(fill="x", pady=(px(parent, 18), 0))
-        ui_min.caption(pz, "Pausa mínima para cortar", BG).pack(side="left")
-        self.pause_label = tk.Label(pz, text="", bg=BG, fg=TEXT, font=(FONT, 9, "bold"))
-        self.pause_label.pack(side="right")
-        ui_min.MinSlider(body, self.app.ms["min_silence"], 50, 1500, 10, BG).pack(fill="x", pady=(px(parent, 2), 0))
-        self.margin_labels = {"min_silence": self.pause_label}
-        self.app.ms["min_silence"].trace_add("write", lambda *_: self._paint_margin("min_silence"))
-        self._paint_margin("min_silence")
-
         # (repetições e erros de fala não existem mais nesta tela: ficam desligados por dentro)
         self.app.rep_on.set(False)
         self.app.fail_on.set(False)
 
-        # 4. margens: quanto do silêncio fica antes de a fala recomeçar e depois de ela terminar (ms do Autocut)
-        mg = tk.Frame(body, bg=BG)
-        mg.pack(fill="x", pady=(px(parent, 16), 0))
-        mg.columnconfigure(0, weight=1, uniform="mg")
-        mg.columnconfigure(1, weight=1, uniform="mg")
-        for col, (key, title) in enumerate((("pad_before", "Margem antes da fala"),
-                                            ("pad_after", "Margem depois da fala"))):
-            cell = tk.Frame(mg, bg=BG)
-            cell.grid(row=0, column=col, sticky="ew", padx=(0, px(parent, 8)) if col == 0 else (px(parent, 8), 0))
-            head_row = tk.Frame(cell, bg=BG)
-            head_row.pack(fill="x")
-            ui_min.caption(head_row, title, BG).pack(side="left")
-            lbl = tk.Label(head_row, text="", bg=BG, fg=TEXT, font=(FONT, 9, "bold"))
-            lbl.pack(side="right")
-            self.margin_labels[key] = lbl
-            ui_min.MinSlider(cell, self.app.ms[key], 0, 500, 10, BG).pack(fill="x", pady=(px(parent, 2), 0))
+        # 3. CORTES: pausa mínima e as margens antes e depois da fala (ms do Autocut)
+        g = ui_min.Group(body, "Cortes").place()
+        self.margin_labels = {}
+        for key, title, lo, hi in (("min_silence", "Pausa mínima", 50, 1500), ("pad_before", "Margem antes da fala", 0, 500),
+                                   ("pad_after", "Margem depois da fala", 0, 500)):
+            self.margin_labels[key] = g.value_row(title)
+            g.slider_row(self.app.ms[key], lo, hi, 10)
             self.app.ms[key].trace_add("write", lambda *_, k=key: self._paint_margin(k))
             self._paint_margin(key)
+        self.pause_label = self.margin_labels["min_silence"]
 
-        # 4a. volume mínimo e máximo (o limiar do Autocut): abaixo do mínimo começa um silêncio; ele só termina quando
-        # o volume passa do máximo. Linhas das mesmas cores na onda. "Automático" calcula pelo ruído e pela fala.
-        vol = tk.Frame(body, bg=BG)
-        vol.pack(fill="x", pady=(px(parent, 14), 0))
-        vol.columnconfigure(0, weight=1, uniform="vol")
-        vol.columnconfigure(1, weight=1, uniform="vol")
+        # 4. VOLUME: abaixo do mínimo começa um silêncio; ele só termina quando o volume passa do máximo (linhas das
+        # mesmas cores na onda). "Automático" calcula pelo ruído de fundo e pela fala.
+        g = ui_min.Group(body, "Volume").place()
+        g.switch_row("Automático", self.app.auto_threshold, command=self._auto_db, icon="wand", icon_bg=ui_min.INDIGO)
         self.db_labels = {}
-        for col, (key, var, title, color) in enumerate((("min", self.app.min_db, "Volume mínimo", MIN_LINE),
-                                                        ("max", self.app.max_db, "Volume máximo", MAX_LINE))):
-            cell = tk.Frame(vol, bg=BG)
-            cell.grid(row=0, column=col, sticky="ew", padx=(0, px(parent, 8)) if col == 0 else (px(parent, 8), 0))
-            head_row = tk.Frame(cell, bg=BG)
-            head_row.pack(fill="x")
-            ui_min.caption(head_row, title, BG).pack(side="left")
-            lbl = tk.Label(head_row, text="", bg=BG, fg=color, font=(FONT, 9, "bold"))
-            lbl.pack(side="right")
+        for key, var, title, color in (("min", self.app.min_db, "Mínimo", MIN_LINE),
+                                       ("max", self.app.max_db, "Máximo", MAX_LINE)):
+            lbl = g.value_row(title, color=color)
             self.db_labels[key] = (lbl, var)
-            sl = ui_min.MinSlider(cell, var, -80, 0, 1, BG)
-            sl.pack(fill="x", pady=(px(parent, 2), 0))
+            sl = g.slider_row(var, -80, 0, 1)
             sl.bind("<ButtonPress-1>", lambda e: self.app.auto_threshold.set(False), add="+")   # mexeu: manual
             var.trace_add("write", lambda *_, k=key: self._db_changed(k))
-        auto = tk.Frame(body, bg=BG)
-        auto.pack(fill="x", pady=(px(parent, 6), 0))
-        Switch(auto, self.app.auto_threshold, command=self._auto_db).pack(side="left")
-        tk.Label(auto, text=tr("Volume automático (pelo ruído e pela fala)"), bg=BG, fg=MUTED,
-                 font=(FONT, 9)).pack(side="left", padx=(px(parent, 8), 0))
         self._db_changed("min")
 
-        # 4b. crossfade nos cortes (a variável do Autocut: none / audio / both; a duração fica a de antes)
-        xf = tk.Frame(body, bg=BG)
-        xf.pack(fill="x", pady=(px(parent, 12), 0))
+        # 5. EMENDAS: crossfade (none / audio / both) com a duração e o exemplo da emenda, só com ele ligado
+        g = self.xf_group = ui_min.Group(body, "Emendas").place()
         self.xf_on = tk.BooleanVar(value=self.app.xfade.get() != "none")
         self._xf_kind = self.app.xfade.get() if self.app.xfade.get() != "none" else "audio"
-        switch_row(xf, self.xf_on, "", "Crossfade", BG, command=self._xfade_switched).pack(side="left")
-        self.xf_tags = tk.Frame(xf, bg=BG)
-        self.xf_tag = {}
-        for kind, text, glyph in (("both", "Áudio e vídeo", "movie"), ("audio", "Áudio", "music")):
-            t = ui_min.PillTag(self.xf_tags, text, glyph, lambda k=kind: self._xfade_kind(k), height=26)
-            t.pack(side="right", padx=(px(parent, 6), 0))
-            self.xf_tag[kind] = t
-        # duração do crossfade (slider) e o exemplo de como fica a emenda: só com o crossfade ligado
-        self.xf_more = tk.Frame(body, bg=BG)
-        self.xf_demo = tk.Canvas(self.xf_more, height=px(parent, 66), width=1, bg=BG, highlightthickness=0)
-        self.xf_demo.pack(fill="x", pady=(px(parent, 10), 0))
+        g.switch_row("Crossfade", self.xf_on, command=self._xfade_switched, icon="swap", icon_bg=ui_min.ORANGE)
+        self.xf_more = tk.Frame(g.body, bg=BLOCK)   # as linhas abaixo aparecem com o crossfade ligado
+        i12 = px(parent, 12)
+
+        def sub_row(pady=8):
+            tk.Frame(self.xf_more, bg=ui_min.SEP, height=1).pack(fill="x", padx=(i12, 0))
+            r = tk.Frame(self.xf_more, bg=BLOCK)
+            r.pack(fill="x", padx=i12, pady=px(parent, pady))
+            return r
+        r = sub_row(6)
+        tk.Label(r, text=tr("Em"), bg=BLOCK, fg=TEXT, font=(FONT, 10)).pack(side="left")
+        self.xf_seg = ui_min.Segmented(r, (("audio", "Áudio"), ("both", "Áudio e vídeo")), self._xfade_kind,
+                                       value=self._xf_kind)
+        self.xf_seg.pack(side="right")
+        r = sub_row(8)
+        self.xf_demo = tk.Canvas(r, height=px(parent, 62), width=1, bg=BLOCK, highlightthickness=0)
+        self.xf_demo.pack(fill="x")
         self.xf_demo.bind("<Configure>", lambda e: self._paint_xf_demo())
-        row = tk.Frame(self.xf_more, bg=BG)
-        row.pack(fill="x", pady=(px(parent, 8), 0))
-        glyph_label(row, "timer", BG, tip="Duração do crossfade").pack(side="left")
-        self.xf_ms_label = tk.Label(row, text="", bg=BG, fg=TEXT, font=(FONT, 9), width=7, anchor="e")
+        r = sub_row()
+        tk.Label(r, text=tr("Duração"), bg=BLOCK, fg=TEXT, font=(FONT, 10)).pack(side="left")
+        self.xf_ms_label = tk.Label(r, text="", bg=BLOCK, fg=MUTED, font=(FONT, 10))
         self.xf_ms_label.pack(side="right")
-        ui_min.MinSlider(row, self.app.xfade_ms, 20, 1000, 10, BG).pack(side="left", fill="x", expand=True, padx=8)
-        self.xf_anchor = xf
+        r = sub_row(4)
+        ui_min.MinSlider(r, self.app.xfade_ms, 20, 1000, 10, BLOCK).pack(fill="x")
         self.app.xfade.trace_add("write", lambda *_: self._paint_xfade())
         self.app.xfade_ms.trace_add("write", lambda *_: self._paint_xf_demo())
         self._paint_xfade()
 
-        # 4c. versão curta com IA (o Claude escolhe as frases que saem; tudo revisável na onda antes de aplicar)
+        # 6. versão curta com IA (botão secundário; o painel abre embaixo dele)
         self._build_ai(body, parent)
 
-        # 5. números
+        # 7. números, sem caixa, centralizados
         nums = self.nums = tk.Frame(body, bg=BG)
-        nums.pack(fill="x", pady=(px(parent, 18), 0))
-        gap = px(parent, 8)
+        nums.pack(fill="x", pady=(px(parent, 4), px(parent, 4)))
         self.metrics = {}
         for col, title in enumerate(("Original", "Final", "Removido")):
             nums.columnconfigure(col, weight=1, uniform="m")
             card, value, pct = self._metric(nums, title)
-            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else gap // 2, 0 if col == 2 else gap // 2))
+            card.grid(row=0, column=col, sticky="nsew")
             self.metrics[title] = (value, pct)
-
-        # 6. aplicar no editor (embaixo), com o aviso curto logo acima
-        self.btn = PillButton(body, "Aplicar no Premiere", self._apply, glyph="cut", primary=True)
-        self.btn.pack(side="bottom", fill="x")
-        self.note = tk.Label(body, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
-                             wraplength=px(parent, 320))
-        self.note.pack(side="bottom", fill="x", pady=(0, px(parent, 8)))
 
         self._setup_drop()
         self._sync()
@@ -211,23 +181,16 @@ class MinCut:
     def _paint_xfade(self, force=False):
         kind = self.app.xfade.get()
         on = kind != "none"
-        if force and on and not self.xf_more.winfo_manager():
-            self.xf_more.pack(fill="x", after=self.xf_anchor)
         if on:
             self._xf_kind = kind
+            self.xf_seg.set(kind)
         if self.xf_on.get() != on:
             self.xf_on.set(on)
-        if on != bool(self.xf_tags.winfo_manager()):   # as opções só aparecem com o crossfade ligado
+        if on != bool(self.xf_more.winfo_manager()):   # as linhas do crossfade só aparecem com ele ligado
             if on:
-                self.xf_tags.pack(side="right")
-                panel = getattr(self, "ai_panel", None)   # (ainda não existe enquanto a tela monta)
-                if panel is None or not panel.winfo_manager():   # painel da IA aberto: o exemplo volta ao fechar
-                    self.xf_more.pack(fill="x", after=self.xf_anchor)
+                self.xf_more.pack(fill="x")
             else:
-                self.xf_tags.pack_forget()
                 self.xf_more.pack_forget()
-        for k, t in self.xf_tag.items():
-            t.set_on(k == kind)
         self._paint_xf_demo()
 
     def _xf_ms(self):
@@ -265,16 +228,12 @@ class MinCut:
 
     # ---------- montagem ----------
     def _metric(self, parent, title):
-        """Número de resumo (como ui_min.Metric) com a porcentagem pequena ao lado do rótulo."""
-        card = Card(parent, BLOCK, radius=12, padx=12, pady=9)
-        top = tk.Frame(card.inner, bg=BLOCK)
-        top.pack(fill="x")
-        tk.Label(top, text=tr(title), bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="w").pack(side="left")
-        pct = tk.Label(top, text="", bg=BLOCK, fg=CUT if title == "Removido" else MUTED, font=(FONT, 8))
-        pct.pack(side="right")
-        value = tk.Label(card.inner, text="—", bg=BLOCK, fg=TEXT, font=(FONT, 15, "bold"), anchor="w")
-        value.pack(fill="x")
-        return card, value, pct
+        """Número de resumo à Apple: rótulo cinza e o número grande, centralizados, sem caixa."""
+        m = ui_min.Metric(parent, title)
+        if title == "Removido":
+            m.value.config(fg=ui_min.RED)
+        pct = tk.Label(m, text="", bg=BG, fg=MUTED, font=(FONT, 8))   # (sem uso no visual atual)
+        return m, m.value, pct
 
     def _setup_drop(self):
         if DND_FILES is None or not getattr(self.root, "dnd_ok", False):
@@ -339,50 +298,54 @@ class MinCut:
         self._ai_status = ("", MUTED)
         self._has_key = None
         wrap = tk.Frame(body, bg=BG)
-        wrap.pack(fill="x", pady=(p(12), 0))
-        self.ai_btn = PillButton(wrap, "Versão curta com IA", self._ai_toggle, glyph=AI_GLYPH, height=34, size=10)
+        wrap.pack(fill="x", pady=(0, p(16)))
+        self.ai_btn = PillButton(wrap, "Versão curta com IA", self._ai_toggle, glyph=AI_GLYPH, height=36, size=10)
         self.ai_btn.pack(fill="x")
-        self.ai_panel = panel = tk.Frame(wrap, bg=BG)
+        # o painel é um bloco agrupado, como os outros
+        self.ai_panel = panel_group = ui_min.Group(wrap, "")
+        panel = panel_group.body
 
-        row = tk.Frame(panel, bg=BG)
-        row.pack(fill="x", pady=(p(10), 0))
-        ui_min.caption(row, "Duração final", BG).pack(side="left")
-        self.ai_target_label = tk.Label(row, text="", bg=BG, fg=TEXT, font=(FONT, 9, "bold"))
+        row = panel_group.row()
+        tk.Label(row, text=tr("Duração final"), bg=BLOCK, fg=TEXT, font=(FONT, 10)).pack(side="left")
+        self.ai_target_label = tk.Label(row, text="", bg=BLOCK, fg=MUTED, font=(FONT, 10))
         self.ai_target_label.pack(side="right")
-        ui_min.MinSlider(panel, self.ai_target, 0.2, 0.95, 0.05, BG).pack(fill="x", pady=(p(2), 0))
+        panel_group.slider_row(self.ai_target, 0.2, 0.95, 0.05)
         self.ai_target.trace_add("write", lambda *_: self._paint_ai())
 
-        self.ai_goal = self._pill_entry(panel, "O que manter ou tirar (opcional)")
-        self.ai_goal_box.pack(fill="x", pady=(p(8), 0))
+        r = panel_group.row(pady=6)
+        self.ai_goal = self._pill_entry(r, "O que manter ou tirar (opcional)")
+        self.ai_goal_box.pack(fill="x")
 
-        self.ai_key_row = tk.Frame(panel, bg=BG)   # só aparece sem chave salva
-        self.ai_key = self._pill_entry(self.ai_key_row, "Chave da API do Claude (sk-ant-…)", secret=True)
+        self.ai_key_row = tk.Frame(panel, bg=BLOCK)   # só aparece sem chave salva
+        key_inner = tk.Frame(self.ai_key_row, bg=BLOCK)
+        key_inner.pack(fill="x", padx=p(12), pady=(0, p(6)))
+        self.ai_key = self._pill_entry(key_inner, "Chave da API do Claude (sk-ant-…)", secret=True)
         self.ai_key_box.pack(side="left", fill="x", expand=True)
-        PillButton(self.ai_key_row, "Salvar", self._ai_save_key, height=30, size=9).pack(side="left", padx=(p(6), 0))
+        PillButton(key_inner, "Salvar", self._ai_save_key, height=28, size=9).pack(side="left", padx=(p(6), 0))
         self.ai_key_hint = tk.Label(panel, text=tr("Crie a chave em console.anthropic.com (cada versão curta custa "
-                                                   "centavos de dólar)"), bg=BG, fg=ACCENT, font=(FONT, 8),
-                                    cursor="hand2", anchor="w", justify="left", wraplength=p(320))
+                                                   "centavos de dólar)"), bg=BLOCK, fg=ACCENT, font=(FONT, 8),
+                                    cursor="hand2", anchor="w", justify="left", wraplength=p(300))
         self.ai_key_hint.bind("<ButtonRelease-1>", lambda e: os.startfile(ai_cut.KEY_URL))
 
-        act = self.ai_act = tk.Frame(panel, bg=BG)
-        act.pack(fill="x", pady=(p(8), 0))
-        self.ai_go = PillButton(act, "Gerar", self._ai_generate, glyph=AI_GLYPH, height=30, size=9, min_width=128)
+        act = self.ai_act = panel_group.row(pady=6)
+        self.ai_go = PillButton(act, "Gerar", self._ai_generate, glyph=AI_GLYPH, height=28, size=9, min_width=120)
         self.ai_go.pack(side="left")
-        self.ai_result = tk.Frame(act, bg=BG)
-        self.ai_clear = RoundIcon(self.ai_result, "close", "Descartar a versão curta", self._ai_clear, size=26,
+        self.ai_result = tk.Frame(act, bg=BLOCK)
+        self.ai_clear = RoundIcon(self.ai_result, "close", "Descartar a versão curta", self._ai_clear, size=24,
                                   glyph_size=8)
-        self.ai_clear.pack(side="right")
-        self.ai_switch = switch_row(self.ai_result, self.ai_on, AI_GLYPH, "", BG, command=self._ai_switched)
-        self.ai_switch.pack(side="right", padx=(0, p(6)))
-        self.ai_note = tk.Label(panel, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
-                                wraplength=p(320))
-        self.ai_note.pack(fill="x", pady=(p(6), 0))
+        self.ai_clear.pack(side="right", padx=(p(6), 0))
+        self.ai_switch = tk.Frame(self.ai_result, bg=BLOCK)
+        self.ai_switch.pack(side="right")
+        Switch(self.ai_switch, self.ai_on, command=self._ai_switched).pack(side="right")
+        tk.Label(self.ai_switch, text="", bg=BLOCK, fg=TEXT, font=(FONT, 9)).pack(side="right", padx=(0, p(6)))
+        self.ai_note = tk.Label(panel, text="", bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                                wraplength=p(300))
+        self.ai_note.pack(fill="x", padx=p(12), pady=(0, p(8)))
         self._paint_ai()
 
     def _pill_entry(self, parent, placeholder, secret=False):
         """Campo em pílula com texto de exemplo (some ao digitar)."""
-        box = ui_min.Card(parent, FIELD, radius=15, padx=12, pady=5,
-                          outline=ui_min.LINE)
+        box = ui_min.Card(parent, FIELD, radius=8, padx=10, pady=5)
         var = tk.StringVar()
         e = tk.Entry(box.inner, textvariable=var, bg=box.fill, fg=MUTED, insertbackground=TEXT, relief="flat",
                      font=(FONT, 9), highlightthickness=0)
@@ -413,14 +376,11 @@ class MinCut:
 
     def _ai_toggle(self):
         # com o painel aberto, os números (e o exemplo do crossfade) saem para caber tudo na coluna
+        # (a tela rola: abrir o painel não esconde mais nada)
         if self.ai_panel.winfo_manager():
             self.ai_panel.pack_forget()
-            self.nums.pack(fill="x", pady=(px(self.page, 18), 0), after=self.ai_btn.master)
-            self._paint_xfade(force=True)
         else:
-            self.ai_panel.pack(fill="x")
-            self.nums.pack_forget()
-            self.xf_more.pack_forget()
+            self.ai_panel.pack(fill="x", pady=(px(self.page, 8), 0))
         self._paint_ai()
 
     def _ai_save_key(self):
@@ -527,8 +487,8 @@ class MinCut:
         show_key = not has_key and bool(self.ai_panel.winfo_manager())
         if show_key != bool(self.ai_key_row.winfo_manager()):
             if show_key:
-                self.ai_key_row.pack(fill="x", pady=(px(self.page, 8), 0), before=self.ai_act)
-                self.ai_key_hint.pack(fill="x", pady=(px(self.page, 4), 0), after=self.ai_key_row)
+                self.ai_key_row.pack(fill="x", before=self.ai_act)
+                self.ai_key_hint.pack(fill="x", padx=px(self.page, 12), pady=(0, px(self.page, 6)), after=self.ai_key_row)
             else:
                 self.ai_key_row.pack_forget()
                 self.ai_key_hint.pack_forget()
