@@ -92,7 +92,7 @@ class Jrector:
         self.lights.pack(side="left")
         self.status = ui_min.StatusPill(inner)
         self.status.pack(side="right")
-        self.nav = ui_min.NavSegments(inner, list(NAV) + [("settings", "settings", "Ajustes e Finder")], self.show)
+        self.nav = ui_min.NavSegments(inner, self._nav_items(), self.show)
         self.nav.pack(side="left", expand=True)
         tk.Frame(root, bg=BORDER, height=1).pack(fill="x")
         for w in (bar, inner):
@@ -134,7 +134,10 @@ class Jrector:
         self._status_tick()
 
         self.current = None
-        self.show(self.state.get("tab", "cut"))
+        tab = self.state.get("tab", "cut")
+        if tab not in [k for k, _, _ in self._nav_items()]:   # a aba de antes foi tirada da barra
+            tab = self._nav_items()[0][0]
+        self.show(tab)
         root.protocol("WM_DELETE_WINDOW", self.hide)
         self.tray = tray.Tray(os.path.join(ASSETS, "icon.ico"), f"Jrector {VERSION} · por Jhsperandio",
                               lambda: root.after(0, self.show_window), [
@@ -219,6 +222,24 @@ class Jrector:
         x, y, w, h = self._resize
         lo = self.root.minsize()
         self.root.geometry(f"{max(lo[0], w + e.x_root - x)}x{max(lo[1], h + e.y_root - y)}")
+
+    # ---------- abas da barra ----------
+    def _nav_items(self):
+        """as abas que aparecem na barra (escolhidas nos Ajustes) e, sempre por último, a engrenagem"""
+        hidden = set(self.state.get("hidden_tabs") or [])
+        return [n for n in NAV if n[0] not in hidden] + [("settings", "settings", "Ajustes e Finder")]
+
+    def tab_visible(self, key):
+        return key not in (self.state.get("hidden_tabs") or [])
+
+    def set_tab_visible(self, key, on):
+        hidden = [k for k in (self.state.get("hidden_tabs") or []) if k != key]
+        if not on:
+            hidden.append(key)
+        self.state["hidden_tabs"] = hidden
+        save_state(self.state)
+        self.nav.set_items(self._nav_items())
+        self.nav.set_on(self.current)
 
     def show(self, key):
         key = {"effects": "settings", "finder": "settings"}.get(key, key)   # a aba Finder de antes é a engrenagem

@@ -187,9 +187,16 @@ class NavSegments(_Canvas):
             self.on = key
             self.draw()
 
+    def set_items(self, items):
+        """troca os ícones da barra (as abas escolhidas nos Ajustes); a largura acompanha"""
+        self.items, self.hot = list(items), None
+        self.config(width=int((len(self.items) * (self.seg[0] + 2) + 2) * self.u))
+        self.draw()
+
     def draw(self):
         self.delete("all")
         w, h = self.size()
+        w = min(w, int((len(self.items) * (self.seg[0] + 2) + 2) * self.u))   # logo depois de set_items
         u = self.u
         round_rect(self, 0, 0, w, h, 8 * u, fill=BG, outline=BG)
         sw, sh = self.seg[0] * u, self.seg[1] * u

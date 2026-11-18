@@ -20,6 +20,8 @@ KIND_COLOR = {"preset": ui_min.ORANGE, "fcpreset": ui_min.ORANGE, "lib": ui_min.
               "dvatrans": ui_min.PURPLE, "fcvtrans": ui_min.PURPLE, "fcatrans": ui_min.PURPLE,
               "audio": ui_min.PINK, "fcafx": ui_min.PINK}
 GRAY_ICON = "#8e8e93"
+TAB_COLOR = {"cut": ui_min.RED, "color": ui_min.PURPLE, "ramp": ui_min.INDIGO, "download": ui_min.GREEN,
+             "gallery": ui_min.ORANGE, "chapters": ui_min.TEAL}
 WARN = (CUT_FG, MAX_LINE)   # cores dos avisos do Finder de antes (o resto, "Pronto…", não aparece aqui)
 
 
@@ -52,8 +54,21 @@ class MinSettings:
         scroll.pack(fill="both", expand=True)
         body = self.body = scroll.inner
 
+        # ABAS: quais telas aparecem na barra de cima (a engrenagem fica sempre)
+        tabs = getattr(host, "set_tab_visible", None)
+        if tabs is not None:
+            from .jrector import NAV
+            g = ui_min.Group(body, "Abas", pady=(0, 6)).place()
+            self.tab_vars = {}
+            for key, glyph, name in NAV:
+                var = self.tab_vars[key] = tk.BooleanVar(value=host.tab_visible(key))
+                g.switch_row(name, var, command=lambda k=key, v=var: host.set_tab_visible(k, v.get()), icon=glyph,
+                             icon_bg=TAB_COLOR.get(key, ACCENT))
+            self._footer(body, "Escolha quais telas aparecem na barra de cima. Esconder uma tela não desliga o que "
+                               "ela faz por trás; para trazer de volta, é só ligar aqui de novo.")
+
         # FINDER: ligar e o atalho da busca
-        g = ui_min.Group(body, "Finder", pady=(0, 6)).place()
+        g = ui_min.Group(body, "Finder", pady=(px(parent, 10) if tabs is not None else 0, 6)).place()
         self.enabled = tk.BooleanVar(value=not f.cache["off"])
         g.switch_row("Finder", self.enabled, command=self._toggle, icon="search", icon_bg=ACCENT)
         r = g.row(pady=7)

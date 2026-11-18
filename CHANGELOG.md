@@ -5,6 +5,7 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 ## [Não lançado]
 
 ### Adicionado
+- **Ajustes: escolher as abas.** Na engrenagem, a seção Abas tem um interruptor para cada tela (Autocut, Color, SpeedRamp, Downloader, Galeria e CapMarker): a desligada sai da barra de cima, e a barra encolhe. A escolha fica salva; a engrenagem aparece sempre.
 - **Color: botão Atualizar cor.** Ao lado de Copiar cor, lê de novo a lista de clipes e a cor do clipe escolhido no DaVinci (depois de mexer na grade). A cor nova fica pronta em segundo plano, e o Copiar cor seguinte já usa ela, sem esperar o DaVinci.
 
 ### Mudado
