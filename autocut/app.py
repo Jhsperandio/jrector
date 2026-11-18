@@ -97,6 +97,21 @@ FAIL_BG, FAIL_FG = _C.get("fail_bg", "#3a1630"), "#ff5ca8"
 FONT = "Segoe UI"
 MONO = "Consolas"
 
+# Estilo Apple (macOS, modo escuro) no tema padrão: fundo #1c1c1e, blocos agrupados #2c2c2e, linhas #3a3a3c, texto
+# #f2f2f7 / cinza #8e8e93, azul do sistema #0a84ff, verde/vermelho/laranja do sistema. A fonte é a Segoe UI Variable
+# (a mais parecida com a SF Pro da Apple) quando o Windows tem.
+APPLE = settings.CURRENT["theme"] == "black"
+if APPLE:
+    BG, PANEL, CARD, FIELD, BORDER = "#1c1c1e", "#2c2c2e", "#2c2c2e", "#1c1c1e", "#3a3a3c"
+    TEXT, MUTED = "#f2f2f7", "#8e8e93"
+    ACCENT, ACCENT_HOVER = "#0a84ff", "#409cff"
+    TAB_ON, TAB_ON_HOVER = "#636366", "#48484a"
+    ON_FG = "#ffffff"
+    MIN_LINE, MAX_LINE = "#ff453a", "#ff9f0a"
+    CUT_FG, MARGIN_FG = "#ff453a", "#30d158"
+    if os.path.exists(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "SegUIVar.ttf")):
+        FONT = "Segoe UI Variable Text"
+
 DB_TOP, DB_BOTTOM = 0.0, -80.0
 GUTTER = 46          # espaço da escala de dB à esquerda da forma de onda
 RULER = 22           # altura da régua de tempo
@@ -201,12 +216,120 @@ def _mix(c1, c2, t):
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
 
 
+_AA = {}
+
+
+def _aa_image(c, w, h, ox, oy, bw, bh, r, color, crop=None, hole=0.0):
+    """Forma arredondada suavizada (antialiasing) como imagem com transparência: desenhada 4x maior e reduzida.
+    O Canvas do Tk não suaviza bordas, e os cantos e círculos ficavam serrilhados. hole: vazada por dentro (um
+    contorno de `hole` px), para os contornos sem preenchimento."""
+    key = (w, h, round(ox * 4), round(oy * 4), round(bw * 4), round(bh * 4), round(r * 4), color, crop,
+           round(hole * 4))
+    img = _AA.get(key)
+    if img is None:
+        from PIL import Image, ImageDraw, ImageTk
+        k = 4
+        m = Image.new("L", (w * k, h * k), 0)
+        d = ImageDraw.Draw(m)
+        d.rounded_rectangle((ox * k, oy * k, (ox + bw) * k - 1, (oy + bh) * k - 1), radius=r * k, fill=255)
+        if hole > 0 and bw > 2 * hole and bh > 2 * hole:
+            d.rounded_rectangle(((ox + hole) * k, (oy + hole) * k, (ox + bw - hole) * k - 1, (oy + bh - hole) * k - 1),
+                                radius=max(0.0, r - hole) * k, fill=0)
+        im = Image.new("RGBA", (w, h), tuple(v // 257 for v in c.winfo_rgb(color)) + (255,))
+        im.putalpha(m.resize((w, h), Image.LANCZOS))
+        if crop:
+            im = im.crop(crop)
+        if len(_AA) > 600:   # quem está na tela segura a própria referência (abaixo): limpar o cache é seguro
+            _AA.clear()
+        img = _AA[key] = ImageTk.PhotoImage(im, master=c)
+    return img
+
+
+def _aa_put(c, x, y, img, tags):
+    iid = c.create_image(x, y, image=img, anchor="nw", tags=tags)
+    refs = c.__dict__.setdefault("_aa_refs", {})
+    if len(refs) > 48:
+        alive = set(c.find_all())
+        for dead in [i for i in refs if i not in alive]:
+            del refs[dead]
+    refs[iid] = img   # o Tk apaga a imagem se o Python soltar a referência
+    return iid
+
+
+def _aa_round_rect(c, x1, y1, x2, y2, r, fill, tags, hole=0.0):
+    X1, Y1, X2, Y2 = math.floor(x1), math.floor(y1), math.ceil(x2), math.ceil(y2)
+    w, h = X2 - X1, Y2 - Y1
+    if w * h <= 40000 or (hole and w * h <= 400000):
+        return _aa_put(c, X1, Y1, _aa_image(c, w, h, x1 - X1, y1 - Y1, x2 - x1, y2 - y1, r, fill, hole=hole), tags)
+    if hole:
+        raise ValueError("contorno grande demais")
+    # blocos grandes: só os quatro cantos viram imagem, o resto são retângulos comuns (rápido de redesenhar)
+    ri = math.ceil(r)
+    first = c.create_rectangle(X1 + ri, Y1, X2 - ri, Y2, fill=fill, outline="", width=0, tags=tags)
+    c.create_rectangle(X1, Y1 + ri, X2, Y2 - ri, fill=fill, outline="", width=0, tags=tags)
+    for x, y, box in ((X1, Y1, (0, 0, ri, ri)), (X2 - ri, Y1, (ri, 0, 2 * ri, ri)),
+                      (X1, Y2 - ri, (0, ri, ri, 2 * ri)), (X2 - ri, Y2 - ri, (ri, ri, 2 * ri, 2 * ri))):
+        _aa_put(c, x, y, _aa_image(c, 2 * ri, 2 * ri, 0, 0, 2 * ri, 2 * ri, r, fill, box), tags)
+    return first
+
+
+def aa_circle(c, cx, cy, r, fill, outline=None, width=1, tags=None):
+    """Círculo suavizado; com outline, um anel de `width` px em volta."""
+    if outline and outline != fill:
+        R = r + width / 2
+        round_rect(c, cx - R, cy - R, cx + R, cy + R, R, fill=outline, tags=tags)
+        r -= width / 2
+    return round_rect(c, cx - r, cy - r, cx + r, cy + r, r, fill=fill, tags=tags)
+
+
+def aa_line(c, pts, color, width=2, tags=None):
+    """Linha (ou curva, pela lista de pontos) suavizada: desenhada 4x maior com o Pillow, por cima do que já está no
+    Canvas (fundo transparente). Devolve None se não deu (o chamador desenha a linha comum)."""
+    try:
+        from PIL import Image, ImageDraw, ImageTk
+        xs, ys = pts[0::2], pts[1::2]
+        pad = width + 2
+        X0, Y0 = math.floor(min(xs) - pad), math.floor(min(ys) - pad)
+        W, H = math.ceil(max(xs) + pad) - X0, math.ceil(max(ys) + pad) - Y0
+        k = 4
+        rgb = tuple(v // 257 for v in c.winfo_rgb(color))
+        im = Image.new("RGBA", (W * k, H * k), rgb + (0,))
+        xy = [((x - X0) * k, (y - Y0) * k) for x, y in zip(xs, ys)]
+        d = ImageDraw.Draw(im)
+        d.line(xy, fill=rgb + (255,), width=max(1, int(round(width * k))), joint="curve")
+        rr = width * k / 2   # pontas redondas
+        for x, y in (xy[0], xy[-1]):
+            d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=rgb + (255,))
+        return _aa_put(c, X0, Y0, ImageTk.PhotoImage(im.resize((W, H), Image.LANCZOS), master=c), tags)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def round_rect(c, x1, y1, x2, y2, r, **kw):
-    """Retângulo de cantos arredondados num Canvas."""
+    """Retângulo de cantos arredondados num Canvas, suavizado (com ou sem contorno); com tracejado, polígono comum."""
+    fill, outline = kw.get("fill"), kw.get("outline", kw.get("fill"))
+    width = float(kw.get("width", 1) or 1)
+    tags = kw.get("tags")
+    r0 = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    if set(kw) <= {"fill", "outline", "tags", "width"} and r0 >= 1 and x2 - x1 >= 2 and y2 - y1 >= 2             and (fill or outline):
+        try:
+            if not outline or outline == fill:
+                return _aa_round_rect(c, x1, y1, x2, y2, r0, fill, tags)
+            # contorno de outra cor: o contorno (vazado) por cima do preenchimento, os dois suavizados
+            first = _aa_round_rect(c, x1, y1, x2, y2, r0, fill, tags) if fill else None
+            ring = _aa_round_rect(c, x1, y1, x2, y2, r0, outline, tags, hole=width)
+            return first or ring
+        except Exception:  # noqa: BLE001
+            pass
+    # arcos de círculo de verdade: o polígono suavizado do Tk (smooth=True) quase não arredondava (raio de ~1 px)
     r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-    return c.create_polygon(pts, smooth=True, splinesteps=16, **kw)
+    n = max(3, int(r))
+    pts = []
+    for cx, cy, start in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+        for i in range(n + 1):
+            ang = math.radians(start + 90 * i / n)
+            pts += [cx + r * math.cos(ang), cy + r * math.sin(ang)]
+    return c.create_polygon(pts, **kw)
 
 
 def mask_corners(c, w, h, r, color):
@@ -456,8 +579,9 @@ def draw_crossfade(c, x1, x2, y1, y2, color, label=None):
         x = x1 + 2 + (x2 - x1 - 4) * t
         out_pts += [x, bot - (bot - top) * math.cos(t * math.pi / 2)]   # ganho de A: 1 → 0
         in_pts += [x, bot - (bot - top) * math.sin(t * math.pi / 2)]    # ganho de B: 0 → 1
-    c.create_line(out_pts, fill=_mix(color, G("#ffffff"), 0.25), width=2, smooth=True)
-    c.create_line(in_pts, fill=G("#ffffff"), width=2, smooth=True)
+    for pts, col in ((out_pts, _mix(color, G("#ffffff"), 0.25)), (in_pts, G("#ffffff"))):
+        if aa_line(c, pts, col, 2) is None:
+            c.create_line(pts, fill=col, width=2, smooth=True)
     if label and x2 - x1 > 46:
         c.create_text((x1 + x2) / 2, y1 - 1, text=label, anchor="s", fill=TEXT, font=(FONT, 8, "bold"))
 

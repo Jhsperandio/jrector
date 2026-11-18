@@ -4,6 +4,33 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Adicionado
+- **Ajustes: escolher as abas.** Na engrenagem, a seção Abas tem um interruptor para cada tela (Autocut, Color, SpeedRamp, Downloader, Galeria e CapMarker): a desligada sai da barra de cima, e a barra encolhe. A escolha fica salva; a engrenagem aparece sempre.
+- **Color: botão Atualizar cor.** Ao lado de Copiar cor, lê de novo a lista de clipes e a cor do clipe escolhido no DaVinci (depois de mexer na grade). A cor nova fica pronta em segundo plano, e o Copiar cor seguinte já usa ela, sem esperar o DaVinci.
+
+### Mudado
+- **Color: Copiar cor mais rápido.** O leitor de tela que acha o LUT de entrada do Lumetri abre junto com a tela Color (antes abria no clique), e da segunda cópia em diante ele lê primeiro só o trecho da tela onde o LUT de entrada estava, em vez da janela inteira do Premiere.
+- **Visual no estilo Apple (macOS, modo escuro).** A janela ganhou os três botões coloridos do Mac (fechar, minimizar e maximizar; duplo clique na barra também maximiza), a navegação num controle de segmentos e a conexão numa cápsula "● Pr". Cada tela tem o título grande em cima e as opções em blocos agrupados com linhas finas entre elas, como nos Ajustes da Apple: nome à esquerda e valor em cinza à direita, interruptores verdes, sliders finos com bolinha branca, escolhas num controle de segmentos e ícones coloridos em quadradinhos. O botão principal de cada tela é azul preenchido e fica fixo embaixo; o resto da tela rola. A busca do Finder ficou no estilo Spotlight. Fonte Segoe UI Variable (a mais parecida com a da Apple) quando o Windows tem. Os temas DaVinci e Liquid Glass continuam com as cores deles.
+
+## [3.15.0] - 2026-11-17
+
+### Adicionado
+- **Colar print na timeline (Ctrl+V).** Tire um print (Win+Shift+S, Print Screen ou Ctrl+C numa imagem), clique no Premiere, no DaVinci ou no FilmCraft e aperte Ctrl+V: a imagem entra no cursor, numa trilha livre (no Premiere já escalada para caber inteira no quadro). O print é salvo em Imagens › Jrector Prints e fica no projeto na pasta "Prints" da Galeria. Cada print é colado uma vez só, e um Ctrl+C ou Ctrl+X dentro do editor faz o próximo Ctrl+V colar o que foi copiado no editor (texto e clipes colam como sempre); um print tirado antes de o Jrector abrir não é colado. Liga/desliga em Configurações › Prints.
+
+## [3.14.0] - 2026-11-15
+
+### Adicionado
+- **SpeedRamp: prévia do movimento.** Embaixo da força, uma bolinha azul anda de um lado ao outro seguindo a curva escolhida (o elástico passa do fim e volta), ao lado de uma bolinha cinza em velocidade constante, para comparar. Repete sozinha enquanto a tela está aberta e acompanha na hora a troca de curva, a força e as alças arrastadas.
+
+## [3.13.0] - 2026-11-13
+
+### Adicionado
+- **Autocut: volume mínimo e volume máximo** de volta na tela, embaixo das margens, para cortar com mais precisão. Abaixo do volume mínimo começa um silêncio; ele só termina quando o volume passa do máximo (a faixa entre os dois evita cortes picotados quando a voz oscila). As duas linhas aparecem tracejadas na onda, nas mesmas cores. **Volume automático** calcula os dois pelo ruído de fundo e pelo nível da fala de cada arquivo; mexer num deles desliga o automático.
+
+### Mudado
+- **Autocut: "Pausa mínima para cortar" no lugar do controle de intensidade (Leve → Forte).** Você escolhe direto, em ms, a partir de quanto tempo uma pausa abaixo do volume mínimo é cortada; as margens e os volumes continuam nos controles de sempre.
+- **Autocut: tudo o que fica abaixo do volume mínimo é cortado.** Antes, o detector de voz protegia trechos que ele achava que eram fala, mesmo abaixo do volume mínimo; agora quem decide é o volume que você escolheu. Um trecho curto entre duas pausas só entra no corte se não passar do volume máximo: palavra curta (mais de 60 ms acima do máximo) fica.
+
 ## [3.12.0] - 2026-11-12
 
 ### Mudado

@@ -9,14 +9,14 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from . import preview, ui_min
-from .app import BG, BORDER, FONT, MONO, MUTED, TAB_ON, TEXT, G, _mix, round_rect, tr
+from .app import BG, FONT, MONO, MUTED, TAB_ON, TEXT, G, _mix, round_rect, tr
 from .gallery import WHERE, ZOOM_KINDS
-from .min_download import PillEntry, ellipsize
-from .ui_min import ACCENT, BLOCK, LINE_HOVER, SURFACE, px
+from .min_download import ellipsize
+from .ui_min import ACCENT, BLOCK, LINE_HOVER, px
 
 KIND_TAG = {"sequence": "Sequência", "mogrt": "MOGRT", "audio": "SFX", "visual": "Mídia", "dvzoom": "Zoom",
             "dvadj": "Zoom"}
-WHERE_GLYPH = {"cursor": "", "selected": "", "replace": ""}
+WHERE_TEXT = {"cursor": "No cursor", "selected": "No clipe", "replace": "Substituir"}
 SAVE_GLYPH = ""
 MIN_CARD = 140     # largura mínima do cartão (px de 100%): 2 colunas na coluna de 360 px
 GAP = 8            # espaço entre os cartões
@@ -37,18 +37,44 @@ def fit(text, font, width):
     return text.rstrip() + "…"
 
 
-class SearchField(PillEntry):
-    """Campo em pílula com a lupa à esquerda."""
+class SearchField(tk.Canvas):
+    """Campo de busca da Apple: caixa arredondada (8 px) com a lupa à esquerda e o texto de exemplo em cinza.
+    fill: a cor da caixa (BLOCK solto na tela; FIELD dentro de um grupo)."""
+
+    def __init__(self, parent, variable, placeholder, bg=None, fill=BLOCK, height=34):
+        u = ui_min.unit(parent)
+        bg = bg or parent.cget("bg")
+        super().__init__(parent, width=int(60 * u), height=int(height * u), bg=bg, highlightthickness=0,
+                         cursor="xterm")
+        self.u, self.var, self.fill, self.focused = u, variable, fill, False
+        self.entry = tk.Entry(self, textvariable=variable, bg=fill, fg=TEXT, insertbackground=TEXT, relief="flat",
+                              font=(FONT, 10), highlightthickness=0, bd=0)
+        self._win = self.create_window(0, 0, window=self.entry, anchor="w")
+        self.hint = tk.Label(self, text=tr(placeholder), bg=fill, fg=MUTED, font=(FONT, 10), cursor="xterm")
+        for w in (self, self.hint):
+            w.bind("<Button-1>", lambda e: self.entry.focus_set())
+        self.entry.bind("<FocusIn>", lambda e: self._focus(True), add="+")
+        self.entry.bind("<FocusOut>", lambda e: self._focus(False), add="+")
+        variable.trace_add("write", lambda *a: self._hint())
+        self.bind("<Configure>", lambda e: self.draw())
+
+    def _focus(self, on):
+        self.focused = on
+        self.draw()
+
+    def _left(self):
+        return 30 * self.u
 
     def draw(self):
-        super().draw()
-        h = self.winfo_height()
-        self.delete("glyph")
-        self.create_text(h / 2 + 2 * self.u, h / 2, text=ui_min.GLYPH["search"], fill=MUTED, tags="glyph",
+        self.delete("bg", "glyph")
+        w, h = self.winfo_width(), self.winfo_height()
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 8 * self.u, fill=self.fill,
+                   outline=ACCENT if self.focused else self.fill, tags="bg")
+        self.tag_lower("bg")
+        self.create_text(16 * self.u, h / 2, text=ui_min.GLYPH["search"], fill=MUTED, tags="glyph",
                          font=(ui_min.icon_font(self), 10))
-        left = h / 2 + 18 * self.u
-        self.coords(self._win, left, h / 2)
-        self.itemconfigure(self._win, width=max(10, int(self.winfo_width() - left - h / 2)))
+        self.coords(self._win, self._left(), h / 2)
+        self.itemconfigure(self._win, width=max(10, int(w - self._left() - 10 * self.u)))
         self._hint()
 
     def _hint(self):
@@ -56,16 +82,16 @@ class SearchField(PillEntry):
         if self.var.get() or self.focused or w < 4:
             self.hint.place_forget()
         else:
-            self.hint.place(x=h / 2 + 18 * self.u, y=h / 2, anchor="w")
+            self.hint.place(x=self._left(), y=h / 2, anchor="w")
 
 
 class CatTag(ui_min._Canvas):
-    """Categoria em pílula, só texto: azul-claro quando escolhida (o mesmo desenho do PillTag)."""
+    """Categoria num segmento pequeno: cinza com texto cinza-claro; a escolhida em cinza-claro com texto branco."""
 
-    def __init__(self, parent, text, command, on=False, height=26):
+    def __init__(self, parent, text, command, on=False, height=28):
         self.text, self.command, self.on = text, command, on
         u = ui_min.unit(parent)
-        width = tkfont.Font(root=parent, font=(FONT, 9)).measure(text) + 24 * u
+        width = tkfont.Font(root=parent, font=(FONT, 9, "bold")).measure(text) + 26 * u
         super().__init__(parent, width / u, height)
         self.bind("<ButtonRelease-1>", lambda e: self.command())
         self.draw()
@@ -79,12 +105,24 @@ class CatTag(ui_min._Canvas):
         self.delete("all")
         w, h = self.size()
         if self.on:
-            fill, outline, fg = _mix(SURFACE, ACCENT, 0.22), _mix(SURFACE, ACCENT, 0.5), \
-                _mix(ACCENT, "#ffffff", 0.35)
+            fill, fg = TAB_ON, "#ffffff"
         else:
-            fill, outline, fg = (TAB_ON if self.hover else SURFACE), BORDER, TEXT if self.hover else MUTED
-        round_rect(self, 1, 1, w - 1, h - 1, (h - 2) / 2, fill=fill, outline=outline)
-        self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=(FONT, 9))
+            fill, fg = (ui_min.FILL4 if self.hover else BLOCK), ui_min.SECONDARY
+        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, 8 * self.u, fill=fill, outline=fill)
+        self.create_text(w / 2, h / 2, text=self.text, fill=fg, font=(FONT, 9, "bold" if self.on else "normal"))
+
+
+class WideSegmented(ui_min.Segmented):
+    """Segmented que estica na largura da linha (os segmentos dividem a largura toda)."""
+
+    def _click(self, e):
+        w, _ = self.size()
+        n = len(self.options)
+        i = int((e.x - 2 * self.u) / max(1, (w - 4 * self.u) / n))
+        if 0 <= i < n:
+            self.set(self.options[i][0])
+            if self.command:
+                self.command(self.options[i][0])
 
 
 class PresetCard(tk.Canvas):
@@ -135,8 +173,8 @@ class PresetCard(tk.Canvas):
             return
         sel = self.screen.is_selected(self.it)
         outline = ACCENT if sel else (LINE_HOVER if self.hover else BLOCK)
-        round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, 12 * u, fill=BLOCK, outline=outline, width=2 if sel else 1,
-                   tags="bg")
+        round_rect(self, 1, 1, w - 1, h - 1, 12 * u, fill=BLOCK, outline=outline,
+                   width=max(2, int(2 * u)) if sel else 1, tags="bg")
         self.tag_lower("bg")
         th, _ = self.heights(w)
         x0, y = 9 * u, PAD * u + th + 15 * u
@@ -148,15 +186,15 @@ class PresetCard(tk.Canvas):
         y = PAD * u + th + 38 * u
         tag = tr(KIND_TAG.get(self.it["kind"], ""))
         tw = fonts["tag"].measure(tag) + 14 * u
-        round_rect(self, x0 - 2 * u, y - 9 * u, x0 - 2 * u + tw, y + 9 * u, 9 * u, fill=SURFACE, outline=BORDER,
-                   tags="txt")
-        self.create_text(x0 - 2 * u + tw / 2, y, text=tag, fill=MUTED, font=(FONT, 8), tags="txt")
+        round_rect(self, x0 - 2 * u, y - 9 * u, x0 - 2 * u + tw, y + 9 * u, 6 * u, fill=ui_min.FILL4,
+                   outline=ui_min.FILL4, tags="txt")
+        self.create_text(x0 - 2 * u + tw / 2, y, text=tag, fill=ui_min.SECONDARY, font=(FONT, 8), tags="txt")
         if keytext:
             room = w - x0 - (x0 - 2 * u + tw) - 8 * u
             text = fit(keytext, fonts["key"], room - 12 * u)
             kw = fonts["key"].measure(text) + 12 * u
             x1 = w - x0 + 2 * u
-            round_rect(self, x1 - kw, y - 9 * u, x1, y + 9 * u, 6 * u, fill=BG, outline=G("#6a6a6a"), tags="txt")
+            round_rect(self, x1 - kw, y - 9 * u, x1, y + 9 * u, 6 * u, fill=BG, outline=BG, tags="txt")
             self.create_text(x1 - kw / 2, y, text=text, fill=TEXT, font=(MONO, 8, "bold"), tags="txt")
 
     def draw_thumb(self):
@@ -178,18 +216,17 @@ class TrimStrip:
         self._drag = None
         self._tick_job = None
         self._last = None
-        self.card = ui_min.Card(parent, fill=BLOCK, radius=12, padx=10, pady=8)
-        f = self.card.inner
-        self.bar = tk.Canvas(f, height=int(self.BAR * self.u), bg=BLOCK, highlightthickness=0, width=1,
-                             cursor="sb_h_double_arrow")
+        self.card = ui_min.Group(parent, "Trecho", pady=(0, 10))   # (aparece com um preset que tem trecho)
+        self.bar = tk.Canvas(self.card.row(pady=10), height=int(self.BAR * self.u), bg=BLOCK, highlightthickness=0,
+                             width=1, cursor="sb_h_double_arrow")
+        self.bar.own_wheel = True
         self.bar.pack(fill="x")
         self.bar.bind("<Configure>", lambda e: self.draw())
         self.bar.bind("<Button-1>", self._pick)
         self.bar.bind("<B1-Motion>", self._move)
         self.bar.bind("<ButtonRelease-1>", self._release)
-        row = tk.Frame(f, bg=BLOCK)
-        row.pack(fill="x", pady=(int(6 * self.u), 0))
-        self.info = tk.Label(row, text="", bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="w")
+        row = self.card.row(pady=6)
+        self.info = tk.Label(row, text="", width=1, bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="w")
         self.info.pack(side="left", fill="x", expand=True)
         ui_min.RoundIcon(row, "refresh", "Zerar trecho e ponto de início", self.reset, size=28,
                          glyph_size=10).pack(side="right")
@@ -237,7 +274,7 @@ class TrimStrip:
         mark = g._mark(it)
         xs, xe, xm = self._x(start, dur), self._x(end, dur), self._x(mark, dur)
         x0, x1 = self._x(0, dur), self._x(dur, dur)
-        dim = G("#333333")
+        dim = ui_min.FILL4
         peaks = (g.meta.get(it["key"]) or {}).get("peaks") or []
         if len(peaks) > 2:   # forma de onda: apagada fora do trecho, clara dentro
             g._wave(c, peaks, x0, 2 * u, x1 - x0, lane - 4 * u, dim)
@@ -349,60 +386,63 @@ class MinGallery:
                       "small": tkfont.Font(root=parent, font=(FONT, 9))}
 
         wrap = tk.Frame(parent, bg=BG)
-        wrap.pack(fill="both", expand=True, padx=px(parent, 16), pady=(px(parent, 2), px(parent, 16)))
+        wrap.pack(fill="both", expand=True, padx=px(parent, 16), pady=(0, px(parent, 16)))
 
-        # embaixo: pasta, salvar sequência e Inserir
+        # embaixo, fixos: pasta, salvar sequência e o principal (Inserir)
         foot = tk.Frame(wrap, bg=BG)
         foot.pack(side="bottom", fill="x")
         ui_min.RoundIcon(foot, "folder", "Abrir pasta", self.g.open_folder, size=40).pack(side="left")
         self.save_btn = ui_min.RoundIcon(foot, SAVE_GLYPH, "Salvar seleção do Premiere como preset",
                                          self.g.save_preset, size=40)
         self.save_btn.pack(side="left", padx=(px(parent, 8), 0))
-        self.btn = ui_min.PillButton(foot, "Inserir", self.insert_selected, glyph="plus", primary=True, height=44)
+        self.btn = ui_min.PillButton(foot, "Inserir", self.insert_selected, glyph="plus", primary=True)
         self.btn.pack(side="left", fill="x", expand=True, padx=(px(parent, 8), 0))
-        # acima dos botões: o trecho do preset escolhido e o aviso da última ação
+        # acima dos botões: o trecho do preset escolhido (grupo TRECHO) e o aviso da última ação
         self.mid = tk.Frame(wrap, bg=BG)
-        self.mid.pack(side="bottom", fill="x")
+        self.mid.pack(side="bottom", fill="x", pady=(px(parent, 8), 0))
         self.trim = TrimStrip(self.mid, self)
         self.status = tk.Label(self.mid, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left")
         self.foot = foot
         self.g.status.trace_add("write", lambda *a: self._show_status())
 
+        self.scroll = ui_min.ScrollArea(wrap)
+        self.scroll.pack(side="top", fill="both", expand=True)
+        body = self.body = self.scroll.inner
+
         # 1. busca
-        self.field = SearchField(wrap, self.query, "Procurar preset")
+        self.field = SearchField(body, self.query, "Procurar preset")
         self.field.pack(side="top", fill="x")
         self.query.trace_add("write", lambda *a: self.refresh(force=True))
 
-        # 2. categorias (uma linha; a roda do mouse anda para os lados)
-        self.cat_canvas = tk.Canvas(wrap, bg=BG, highlightthickness=0, width=1, height=px(parent, 26))
-        self.cat_canvas.pack(side="top", fill="x", pady=(px(parent, 10), 0))
+        # 2. categorias (uma linha; a roda do mouse anda para os lados quando não cabem)
+        self.cat_canvas = tk.Canvas(body, bg=BG, highlightthickness=0, width=1, height=px(parent, 28))
+        self.cat_canvas.own_wheel = False
+        self.cat_canvas.pack(side="top", fill="x", pady=(px(parent, 10), px(parent, 18)))
         self.cat_row = tk.Frame(self.cat_canvas, bg=BG)
         self.cat_canvas.create_window(0, 0, window=self.cat_row, anchor="nw")
-        self.cat_row.bind("<Configure>", lambda e: self.cat_canvas.configure(scrollregion=(
-            0, 0, self.cat_row.winfo_reqwidth(), self.cat_row.winfo_reqheight())))
+        self.cat_row.bind("<Configure>", lambda e: self._cats_resized())
+        self.cat_canvas.bind("<Configure>", lambda e: self._cats_resized())
         self.cat_tags = {}
 
-        # 3. onde inserir (3 chips) e quantos itens
-        wrow = tk.Frame(wrap, bg=BG)
-        wrow.pack(side="top", fill="x", pady=(px(parent, 10), 0))
-        self.where_chips = {}
-        for i, (key, tip) in enumerate(WHERE):
-            c = ui_min.Chip(wrow, tip, lambda k=key: self._set_where(k), glyph=WHERE_GLYPH[key], size=(44, 36))
-            c.pack(side="left", padx=(0 if i == 0 else px(parent, 6), 0))
-            self.where_chips[key] = c
-        self.count = tk.Label(wrow, text="", bg=BG, fg=MUTED, font=(FONT, 9))
-        self.count.pack(side="right")
+        # 3. INSERIR: onde o preset entra
+        g = ui_min.Group(body, "Inserir").place()
+        self.where_seg = WideSegmented(g.row(pady=8, sep=False), [(k, WHERE_TEXT[k]) for k, _ in WHERE],
+                                       self._set_where, value=self.g.where, height=30)
+        self.where_seg.pack(fill="x")
         self._sync_where()
 
-        # 4. os cartões
-        self.list = tk.Canvas(wrap, bg=BG, highlightthickness=0, width=1, height=1)
-        self.list.pack(side="top", fill="both", expand=True, pady=(px(parent, 12), px(parent, 12)))
-        self.grid = tk.Frame(self.list, bg=BG)
-        self._grid_win = self.list.create_window(0, 0, window=self.grid, anchor="nw")
-        self.grid.bind("<Configure>", lambda e: self.list.configure(scrollregion=(
-            0, 0, self.grid.winfo_reqwidth(), self.grid.winfo_reqheight())))
-        self.list.bind("<Configure>", self._list_resized)
-        self.empty = tk.Label(self.grid, text="", bg=BG, fg=MUTED, font=(FONT, 10), justify="left", anchor="w")
+        # 4. PRESETS: os cartões (o nome da seção à esquerda e quantos itens à direita)
+        head = tk.Frame(body, bg=BG)
+        head.pack(fill="x", padx=px(parent, 12), pady=(0, px(parent, 5)))
+        tk.Label(head, text=tr("Presets").upper(), bg=BG, fg=MUTED, font=(FONT, 8), anchor="w").pack(side="left")
+        self.count = tk.Label(head, text="", bg=BG, fg=MUTED, font=(FONT, 8))
+        self.count.pack(side="right")
+        box = ui_min.Card(body, BLOCK, radius=12, padx=10, pady=10)
+        box.pack(fill="x", pady=(0, px(parent, 8)))
+        self.grid = tk.Frame(box.inner, bg=BLOCK)
+        self.grid.pack(fill="x")
+        self.grid.bind("<Configure>", self._list_resized)
+        self.empty = tk.Label(self.grid, text="", bg=BLOCK, fg=MUTED, font=(FONT, 10), justify="left", anchor="w")
 
         self.root.bind_all("<MouseWheel>", self._wheel, add="+")
         parent.bind("<Unmap>", lambda e: e.widget is parent and self._stop(), add="+")
@@ -453,7 +493,6 @@ class MinGallery:
         self.category = c
         for k, t in self.cat_tags.items():
             t.set_on(k == c)
-        self.list.yview_moveto(0)
         self.refresh(force=True)
 
     def _empty_text(self):
@@ -475,7 +514,7 @@ class MinGallery:
         total = len(self.g.items)
         self.count.config(text=(f"{len(shown)}/{total}" if len(shown) != total else str(total)) if total else "")
         if not shown:
-            self.empty.config(text=tr(self._empty_text()), wraplength=max(120, self.list.winfo_width() - 8))
+            self.empty.config(text=tr(self._empty_text()), wraplength=max(120, self.grid.winfo_width() - 8))
             self.empty.grid(row=0, column=0, columnspan=self._cols, sticky="w", pady=(px(self.page, 4), 0))
             self._refresh_button()
             return
@@ -493,7 +532,6 @@ class MinGallery:
         self._refresh_button()
 
     def _list_resized(self, e):
-        self.list.itemconfigure(self._grid_win, width=e.width)
         gap = ui_min.unit(self.page) * GAP
         cols = max(1, int((e.width + gap) // (MIN_CARD * ui_min.unit(self.page) + gap)))
         if cols != self._cols:
@@ -502,18 +540,19 @@ class MinGallery:
         elif not self.cards:
             self.empty.config(wraplength=max(120, e.width - 8))
 
+    def _cats_resized(self):
+        c = self.cat_canvas
+        c.configure(scrollregion=(0, 0, self.cat_row.winfo_reqwidth(), self.cat_row.winfo_reqheight()))
+        c.own_wheel = self.cat_row.winfo_reqwidth() > c.winfo_width()   # a roda anda para os lados só se não couber
+
     def _wheel(self, e):
         if not self.page.winfo_ismapped():
             return
         w = self.root.winfo_containing(e.x_root, e.y_root)
         name = str(w) if w else ""
         step = -1 if e.delta > 0 else 1
-        if name.startswith(str(self.list)):
-            if self.grid.winfo_reqheight() > self.list.winfo_height():
-                self.list.yview_scroll(step, "units")
-        elif name.startswith(str(self.cat_canvas)):
-            if self.cat_row.winfo_reqwidth() > self.cat_canvas.winfo_width():
-                self.cat_canvas.xview_scroll(step * 2, "units")
+        if name.startswith(str(self.cat_canvas)) and self.cat_canvas.own_wheel:
+            self.cat_canvas.xview_scroll(step * 2, "units")
 
     # ---------- miniatura ----------
     def draw_thumb(self, c, it, w, h):
@@ -639,8 +678,7 @@ class MinGallery:
         self._sync_where()
 
     def _sync_where(self):
-        for k, c in self.where_chips.items():
-            c.set_on(k == self.g.where)
+        self.where_seg.set(self.g.where)
 
     def _show_status(self):
         text = self.g.status.get()

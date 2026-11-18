@@ -19,17 +19,19 @@ import time
 import tkinter as tk
 from tkinter import font as tkfont
 
-from . import ui_min
-from .app import ACCENT, BG, BORDER, FIELD, FONT, MUTED, TEXT, Tooltip, round_rect, tr
-from .ui_min import BAD, BLOCK, OK, SURFACE, px
+from . import lumetri_ui, ui_min
+from .min_gallery import SearchField
+from .app import ACCENT, BG, FONT, MUTED, TEXT, Tooltip, round_rect, tr
+from .ui_min import BAD, BLOCK, FILL4, OK, px
 
 WORK_DIR = os.path.join(tempfile.gettempdir(), "jrector_color", "min")
 COLS = 4
-THUMB_H = 50          # altura da miniatura (px de 100%)
+THUMB_H = 46          # altura da miniatura (px de 100%)
 CMP_H = 170           # altura do antes/depois
 TICK_MS = 400         # olha o estado do Color enquanto a tela está aberta
 PREMIERE_MS = 1500    # e a seleção do Premiere
 SEARCH_FROM = 12      # a busca aparece com mais clipes que isso
+MAX_ROWS = 3          # linhas da grade à vista (com mais, ela rola)
 
 
 def _rgb(color):
@@ -135,6 +137,8 @@ class MinColor:
         self._last_pr = 0.0
         self._fetch_error = ""
         self._armed = False      # a linha de resultado acompanha o status do Color depois de um clique aqui
+        self._refresh_t = 0.0
+        self._refreshing = None  # id do clipe cuja cor o Atualizar cor está exportando de novo
         self._hover = None
         self._tip = None
         self.small = tkfont.Font(root=parent, font=(FONT, 8))
@@ -147,70 +151,69 @@ class MinColor:
 
     # ---------- interface ----------
     def _build(self):
-        u = self.u
-        f = tk.Frame(self.parent, bg=BG)
-        f.pack(fill="both", expand=True, padx=px(self.parent, 16), pady=(px(self.parent, 2), px(self.parent, 12)))
+        u, parent = self.u, self.parent
+        f = tk.Frame(parent, bg=BG)
+        f.pack(fill="both", expand=True, padx=px(parent, 16), pady=(0, px(parent, 16)))
         self.page = f
 
-        # embaixo, fora do cartão: o resultado e os botões
+        # embaixo, fixos: o resultado da última ação e os botões (Só exportar o LUT + o principal, azul)
+        row = tk.Frame(f, bg=BG)
+        row.pack(side="bottom", fill="x")
+        ui_min.RoundIcon(row, "export", "Só exportar o LUT", lambda: self._copy(premiere=False), size=40,
+                         glyph_size=12).pack(side="left", padx=(0, px(f, 8)))
+        self.refresh_btn = ui_min.RoundIcon(row, "refresh", "Atualizar cor: lê de novo a cor do clipe no DaVinci",
+                                            self._refresh_color, size=40, glyph_size=12)
+        self.refresh_btn.pack(side="left", padx=(0, px(f, 8)))
+        self.btn = ui_min.PillButton(row, "Copiar cor", self._copy, glyph="color", primary=True)
+        self.btn.pack(side="left", fill="x", expand=True)
         self.result = tk.Label(f, text="", width=1, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
-        self.result.pack(side="bottom", fill="x", pady=(px(f, 6), 0))
+        self.result.pack(side="bottom", fill="x", pady=(px(f, 6), px(f, 6)))
         self.result_tip = Tooltip(self.result, "")
         self.result.bind("<Configure>", lambda e: self._show_result())
         self._result = ("", MUTED)
-        row = tk.Frame(f, bg=BG)
-        row.pack(side="bottom", fill="x", pady=(px(f, 12), 0))
-        ui_min.RoundIcon(row, "export", "Só exportar o LUT", lambda: self._copy(premiere=False), size=42,
-                         glyph_size=12).pack(side="left", padx=(0, px(f, 8)))
-        self.btn = ui_min.PillButton(row, "Copiar cor", self._copy, glyph="color", primary=True)
-        self.btn.pack(side="left", fill="x", expand=True)
 
-        # o cartão da tela (16 px de raio), que estica com a janela: a grade fica com a sobra
-        card = tk.Canvas(f, bg=BG, highlightthickness=0, width=1, height=1)
-        card.pack(side="top", fill="both", expand=True)
-        s = tk.Frame(card, bg=SURFACE)
-        pad = 0   # a própria janela é o cartão: o conteúdo alinha com as outras telas
-        win = card.create_window(pad, pad, window=s, anchor="nw")
+        scroll = ui_min.ScrollArea(f)
+        scroll.pack(fill="both", expand=True)
+        body = self.body = scroll.inner
 
-        def fit(e):
-            card.delete("bg")
-            round_rect(card, 1, 1, e.width - 1, e.height - 1, 16 * u, fill=SURFACE, outline=SURFACE, tags="bg")
-            card.tag_lower("bg")
-            card.itemconfigure(win, width=max(1, e.width - 2 * pad), height=max(1, e.height - 2 * pad))
-        card.bind("<Configure>", fit)
-
-        note = tk.Frame(s, bg=SURFACE)
-        note.pack(side="bottom", fill="x", pady=(px(f, 10), 0))
-        ui_min.glyph_label(note, "info", SURFACE, size=9).pack(side="left", padx=(0, px(f, 6)))
-        ui_min.label(note, "Máscaras, desfoque e grão ficam no DaVinci.", SURFACE, fg=MUTED, size=9,
-                     anchor="w").pack(side="left", fill="x")
-
-        self.cmp = tk.Canvas(s, width=1, height=int(CMP_H * u), bg=SURFACE, highlightthickness=0,
-                             cursor="sb_h_double_arrow")
-        self.cmp.pack(side="bottom", fill="x")
-        self.cmp.bind("<Configure>", lambda e: self._draw_cmp())
-        self.cmp.bind("<Button-1>", self._drag)
-        self.cmp.bind("<B1-Motion>", self._drag)
-
-        # em cima: legenda, busca (com muitos clipes) e a grade
-        ui_min.caption(s, "Escolha o clipe do DaVinci", SURFACE).pack(side="top", fill="x", pady=(0, px(f, 6)))
+        # CLIPES DO DAVINCI: busca (com muitos clipes) e a grade com as miniaturas
+        g = ui_min.Group(body, "Clipes do DaVinci").place()
+        self.search_row = g.row(pady=10, sep=False)
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *_: self._draw_grid(force=True))
-        self.search = ui_min.Card(s, fill=FIELD, radius=15, padx=12, pady=5, outline=BORDER)
-        ui_min.glyph_label(self.search.inner, "search", FIELD, size=9).pack(side="left", padx=(0, px(f, 6)))
-        tk.Entry(self.search.inner, textvariable=self.search_var, bg=FIELD, fg=TEXT, insertbackground=TEXT,
-                 relief="flat", font=(FONT, 9), highlightthickness=0).pack(side="left", fill="x", expand=True)
-        self.grid = tk.Canvas(s, width=1, bg=SURFACE, highlightthickness=0, height=int(80 * u), yscrollincrement=1)
-        self.grid.pack(side="top", fill="both", expand=True, pady=(0, px(f, 12)))
+        self.search = SearchField(self.search_row, self.search_var, "Procurar clipe", bg=BLOCK, fill=BG)
+        self.search.pack(fill="x")
+        self.search_row.pack_forget()
+        grow = g.row(pady=10, sep=False)
+        self.grid = tk.Canvas(grow, width=1, bg=BLOCK, highlightthickness=0, height=int(64 * u),
+                              yscrollincrement=1)
+        self.grid.own_wheel = False      # vira True quando a grade tem mais linhas do que mostra
+        self.grid.pack(fill="x")
         self.grid.bind("<Configure>", lambda e: self._draw_grid(force=True))
         self.grid.bind("<ButtonRelease-1>", self._grid_click)
         self.grid.bind("<Motion>", self._grid_motion)
         self.grid.bind("<Leave>", lambda e: self._set_hover(None))
         self.grid.bind("<MouseWheel>", self._wheel)
 
+        # COMPARAÇÃO: o antes/depois com a linha que se arrasta
+        g = ui_min.Group(body, "Comparação", pady=(0, 6)).place()
+        crow = g.row(pady=12, sep=False)
+        self.cmp = tk.Canvas(crow, width=1, height=int(CMP_H * u), bg=BLOCK, highlightthickness=0,
+                             cursor="sb_h_double_arrow")
+        self.cmp.pack(fill="x")
+        self.cmp.bind("<Configure>", lambda e: self._draw_cmp())
+        self.cmp.bind("<Button-1>", self._drag)
+        self.cmp.bind("<B1-Motion>", self._drag)
+        # o rodapé cinza do grupo (como nos Ajustes da Apple)
+        note = tk.Label(body, text=tr("Máscaras, desfoque e grão ficam no DaVinci."), bg=BG, fg=MUTED,
+                        font=(FONT, 8), anchor="w", justify="left")
+        note.pack(fill="x", padx=px(f, 12), pady=(0, px(f, 12)))
+
     # ---------- ciclo ----------
     def on_show(self):
         self._fetch()
+        # o leitor de tela (OCR) do Copiar cor leva 1-2 s para abrir: abre já, e não no clique
+        threading.Thread(target=lumetri_ui.warm, daemon=True).start()
         if not self._ticking:
             self._ticking = True
             self.root.after(50, self._tick)
@@ -228,6 +231,8 @@ class MinColor:
             self._watch_premiere()
         if self.btn.enabled == self.color._busy:
             self.btn.set_enabled(not self.color._busy)
+        if self._refreshing and self._refreshing not in self.color._exporting:
+            self._refreshed(self._refreshing)
         self._draw_grid()
         self._draw_cmp()
 
@@ -338,11 +343,17 @@ class MinColor:
 
     def _geom(self):
         u, w = self.u, self.grid.winfo_width()
-        gap = 6 * u
+        gap = 8 * u
         cw = (w - (COLS - 1) * gap) / COLS
-        pad = 5 * u
-        ch = pad + THUMB_H * u + 4 * u + 15 * u + pad
+        pad = 2 * u                                  # espaço do contorno azul do escolhido
+        ch = pad + THUMB_H * u + 5 * u + 15 * u
         return gap, cw, ch, pad
+
+    def _fit_height(self, h):
+        """a grade mostra até MAX_ROWS linhas; com mais, rola sozinha (e a roda fica com ela)"""
+        h = int(h)
+        if int(self.grid.cget("height")) != h:
+            self.grid.config(height=h)
 
     def _draw_grid(self, force=False):
         c = self.grid
@@ -350,11 +361,11 @@ class MinColor:
         if w < 20:
             return
         many = len(self.color.clips) > SEARCH_FROM
-        if many != bool(self.search.winfo_ismapped()):
+        if many != bool(self.search_row.winfo_manager()):
             if many:
-                self.search.pack(side="top", fill="x", pady=(0, px(c, 8)), before=c)
+                self.search_row.pack(fill="x", padx=px(c, 12), pady=(px(c, 12), 0), before=c.master)
             else:
-                self.search.pack_forget()
+                self.search_row.pack_forget()
         items = self._items()
         resolve = self.color._resolve() is not None
         thumbs = tuple((i, id(self._thumbs.get(self.color.clips[i]["id"], (0, None))[1])) for i in items)
@@ -378,9 +389,11 @@ class MinColor:
             else:
                 msg = "A timeline do DaVinci não tem clipes de vídeo."
             h = int(64 * u)
-            round_rect(c, 1, 1, w - 1, h, 12 * u, fill=SURFACE, outline=BORDER)
+            self._fit_height(h)
+            c.own_wheel = False
             c.create_text(w / 2, h / 2, text=tr(msg), fill=MUTED, font=(FONT, 9), width=w - 32 * u, justify="center")
             c.configure(scrollregion=(0, 0, w, h))
+            c.yview_moveto(0)
             return
         gap, cw, ch, pad = self._geom()
         sel = self._sel_index()
@@ -390,21 +403,26 @@ class MinColor:
             r, col = divmod(k, COLS)
             x0, y0 = col * (cw + gap), r * (ch + gap)
             on = i == sel
-            outline = ACCENT if on else (MUTED if i == self._hover else BORDER)
-            round_rect(c, x0 + 1.5, y0 + 1.5, x0 + cw - 1.5, y0 + ch - 1.5, 12 * u, fill=BLOCK, outline=outline,
-                       width=2 if on else 1)
+            tx, ty = x0 + pad, y0 + pad
             photo = self._thumb_photo(clip, tw, th)
             if photo:
-                c.create_image(x0 + pad, y0 + pad, image=photo, anchor="nw")
+                c.create_image(tx, ty, image=photo, anchor="nw")
             else:
-                round_rect(c, x0 + pad, y0 + pad, x0 + pad + tw, y0 + pad + th, 8 * u, fill=FIELD, outline=FIELD)
-                c.create_text(x0 + cw / 2, y0 + pad + th / 2, text=ui_min.GLYPH["movie"], fill=BORDER,
+                round_rect(c, tx, ty, tx + tw, ty + th, 8 * u, fill=FILL4, outline=FILL4)
+                c.create_text(tx + tw / 2, ty + th / 2, text=ui_min.GLYPH["movie"], fill=MUTED,
                               font=(ui_min.icon_font(c), 13))
+            if on or i == self._hover:   # escolhido: contorno azul de 2 px em volta da miniatura
+                o = 1 * u
+                round_rect(c, tx - o, ty - o, tx + tw + o, ty + th + o, 9 * u, fill="",
+                           outline=ACCENT if on else ui_min.LINE_HOVER, width=max(2, int(2 * u)) if on else 1)
             name = _ellipsize(self.small, clip.get("name") or "", cw - 2 * pad)
-            c.create_text(x0 + cw / 2, y0 + pad + th + 4 * u + 7.5 * u, text=name, fill=TEXT if on else MUTED,
+            c.create_text(x0 + cw / 2, ty + th + 5 * u + 7.5 * u, text=name, fill=TEXT if on else MUTED,
                           font=self.small)
         rows = (len(items) + COLS - 1) // COLS
-        c.configure(scrollregion=(0, 0, w, max(c.winfo_height(), rows * (ch + gap) - gap)))
+        full = rows * (ch + gap) - gap
+        self._fit_height(min(full, MAX_ROWS * (ch + gap) - gap))
+        c.own_wheel = full > int(c.cget("height")) + 1
+        c.configure(scrollregion=(0, 0, w, max(int(c.cget("height")), full)))
 
     def _hit(self, e):
         if not self._visible_items or self.grid.winfo_width() < 20:
@@ -520,14 +538,14 @@ class MinColor:
         from PIL import Image, ImageTk
         u = self.u
         split = int(round(w * self._split))
-        base = Image.new("RGB", (w, h), _rgb(BLOCK))
+        base = Image.new("RGB", (w, h), _rgb(FILL4))
         if not isinstance(left, str):
             base.paste(self._covered(left, w, h).crop((0, 0, split, h)), (0, 0))
         if not isinstance(right, str):
             base.paste(self._covered(right, w, h).crop((split, 0, w, h)), (split, 0))
         if not self._mask or self._mask[0] != (w, h):
             self._mask = ((w, h), _rounded_mask((w, h), int(12 * u)))
-        out = Image.new("RGB", (w, h), _rgb(SURFACE))
+        out = Image.new("RGB", (w, h), _rgb(BLOCK))
         out.paste(base, (0, 0), self._mask[1])
         self._cmp_photo = ImageTk.PhotoImage(out)
         c.delete("all")
@@ -554,6 +572,44 @@ class MinColor:
             y1 = h - m
             round_rect(c, x0, y1 - ph, x0 + tw, y1, ph / 2, fill="#101010", outline="#101010")
             c.create_text(x0 + tw / 2, y1 - ph / 2, text=text, fill="#e6e6e6", font=self.small)
+
+    # ---------- atualizar ----------
+    def _refresh_color(self):
+        """relê os clipes e exporta de novo a cor do clipe escolhido (ela mudou no DaVinci); o Copiar cor depois
+        usa esse LUT direto, sem esperar o DaVinci"""
+        color = self.color
+        if color._busy or self._refreshing:
+            return
+        if color._resolve() is None:
+            return self._say("Abra o DaVinci com o projeto.", BAD)
+        self._fetch()
+        clip = color._selected()
+        if clip is None:
+            return self._say("Lista de clipes atualizada.", OK)
+        if clip["id"] in color._exporting:
+            return self._say("A cor desse clipe já está sendo lida no DaVinci…", MUTED)
+        self._refreshing, self._refresh_t = clip["id"], time.time() - 1
+        self.refresh_btn.set_enabled(False)
+        self._say(tr("Atualizando a cor de “{0}” no DaVinci…").replace("{0}", clip["name"]), MUTED, raw=True)
+        color.preview(fresh=True)
+        if clip["id"] not in color._exporting:   # nada a exportar (sem DaVinci): libera de novo
+            self._refreshed(clip["id"])
+
+    def _refreshed(self, clip_id):
+        self._refreshing = None
+        self.refresh_btn.set_enabled(True)
+        self._thumbs.pop(clip_id, None)    # o quadro do DaVinci tem o mesmo nome: força reler a miniatura
+        self._tphotos.pop(clip_id, None)
+        self._grid_sig = self._cmp_sig = None
+        lut = self.color.luts.get(clip_id)
+        try:
+            fresh = bool(lut) and os.path.getmtime(lut) >= self._refresh_t
+        except OSError:
+            fresh = False
+        if fresh:
+            self._say("✓ Cor atualizada. O Copiar cor já usa a cor nova.", OK)
+        else:
+            self._say("Não consegui ler a cor do clipe no DaVinci. Tente de novo.", BAD)
 
     # ---------- copiar ----------
     def _copy(self, premiere=True):

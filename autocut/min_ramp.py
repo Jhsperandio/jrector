@@ -14,11 +14,12 @@ para arrastá-las (x preso em 0–1, y pode passar do topo/da base até a borda 
 mais a de um chip, ela vira "sua curva": a força passa a 100% e, puxando para a esquerda, as alças vão em direção à
 reta (0% = Linear). Curvas com mais pontos (feitas no editor completo) e o Elástico não têm alças aqui.
 """
+import time
 import tkinter as tk
 from tkinter import font as tkfont
 
 from . import curves, ui_min
-from .app import ACCENT, BG, BORDER, FONT, MUTED, TEXT, Tooltip, round_rect, tr
+from .app import ACCENT, BG, BORDER, FONT, MUTED, Tooltip, _aa_put, aa_circle, round_rect, tr
 
 LINEAR = (1 / 3, 1 / 3, 2 / 3, 2 / 3)
 # chave, nome (tooltip), preset do Ramp que é a força 0,5, versão forte (força 1)
@@ -120,24 +121,31 @@ class MinRamp:
         self.base = None           # alças da "sua curva" (força 100%)
         self._drag = self._hover = self._preview = self._dframe = None
         p = ui_min.px
-        S = ui_min.SURFACE
+        pad = p(parent, 16)
+        outer = tk.Frame(parent, bg=BG)
+        outer.pack(fill="both", expand=True, padx=pad, pady=(0, pad))
+        # embaixo, fixo (como em todas as telas): o recado do Ramp e o botão principal azul
+        self.btn = ui_min.PillButton(outer, "Aplicar no trecho", self.apply, glyph="ramp", primary=True)
+        self.btn.pack(side="bottom", fill="x")
+        self.status = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", width=1)
+        self.status.pack(side="bottom", fill="x", pady=(p(parent, 6), p(parent, 6)))
+        self.status.bind("<Configure>", lambda e: self._show_msg())
+        self.status_tip = Tooltip(self.status, "")
+        scroll = ui_min.ScrollArea(outer)
+        scroll.pack(fill="both", expand=True)
+        body = self.body = scroll.inner
 
-        card = ui_min.Card(parent, fill=S, radius=16, padx=0, pady=0)
-        card.pack(fill="x", padx=p(parent, 16), pady=(p(parent, 4), 0))
-        f = card.inner
-
-        # 1. trecho entre os keyframes onde está o cursor
-        row = tk.Frame(f, bg=S)
+        # 1. trecho entre os keyframes onde está o cursor (a linha cinza embaixo do título)
+        row = tk.Frame(body, bg=BG)
         row.pack(fill="x")
-        ui_min.glyph_label(row, "timer", S, fg=MUTED, size=11).pack(side="left", padx=(0, p(row, 6)))
-        self.seg_name = tk.Label(row, text="", bg=S, fg=TEXT, font=(FONT, 10), padx=0)
-        self.seg_time = tk.Label(row, text="", bg=S, fg=MUTED, font=(FONT, 10), anchor="w", width=1, padx=0)
+        self.seg_name = tk.Label(row, text="", bg=BG, fg=MUTED, font=(FONT, 9), padx=0)
+        self.seg_time = tk.Label(row, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", width=1, padx=0)
         self.seg_name.pack(side="left")
         self.seg_time.pack(side="left", fill="x", expand=True)
 
-        # 2. a curva
-        self.graph = tk.Canvas(f, height=p(f, 170), bg=S, highlightthickness=0)
-        self.graph.pack(fill="x", pady=(p(f, 10), 0))
+        # 2. a curva (bloco arredondado; as alças se arrastam com o mouse)
+        self.graph = tk.Canvas(body, height=p(body, 170), width=1, bg=BG, highlightthickness=0)
+        self.graph.pack(fill="x", pady=(p(body, 10), p(body, 8)))
         self.graph.bind("<Configure>", lambda e: self.draw())
         self.graph.bind("<Motion>", self._g_motion)
         self.graph.bind("<Leave>", lambda e: self._set_hover(None))
@@ -145,29 +153,28 @@ class MinRamp:
         self.graph.bind("<B1-Motion>", self._g_drag)
         self.graph.bind("<ButtonRelease-1>", self._g_release)
 
-        # 3. chips
-        chips = tk.Frame(f, bg=S)
-        chips.pack(pady=(p(f, 12), 0))
+        # 3. prévia do movimento: uma bolinha anda de um lado ao outro seguindo a curva (a apagada, em linha reta,
+        # é a referência de velocidade constante); repete sozinha enquanto a tela está aberta
+        self.motion = tk.Canvas(body, height=p(body, 46), width=1, bg=BG, highlightthickness=0)
+        self.motion.pack(fill="x", pady=(0, p(body, 18)))
+        self._anim_job, self._anim_t0 = None, 0.0
+
+        # 4. CURVA: os chips (espalhados na largura do bloco) e a força
+        g = ui_min.Group(body, "Curva").place()
+        chips = g.row(pady=10)
         self.chips = {}
         for i, (key, name) in enumerate(CHIPS):
             icon = make_curve(key, 0.5)
-            c = ui_min.Chip(chips, name, lambda k=key: self.pick(k), draw_icon=lambda cv, *a, ic=icon: _icon(cv, ic, *a))
-            c.pack(side="left", padx=(0 if i == 0 else p(f, 6), 0))
+            c = ui_min.Chip(chips, name, lambda k=key: self.pick(k), size=(54, 42),
+                            draw_icon=lambda cv, *a, ic=icon: _icon(cv, ic, *a))
+            c.grid(row=0, column=2 * i)
+            if i:
+                chips.columnconfigure(2 * i - 1, weight=1)
             self.chips[key] = c
-
-        # 4. força
-        sl = ui_min.icon_slider(f, self.strength, 0.0, 1.0, 0.05, "gauge", "", S, left_tip="Força")
-        sl.pack(fill="x", pady=(p(f, 14), p(f, 2)))
+        self.strength_label = g.value_row("Força")
+        g.slider_row(self.strength, 0.0, 1.0, 0.05)
         self.strength.trace_add("write", lambda *_: self._strength_moved())
-
-        # 5. aplicar
-        # (embaixo, como em todas as telas: o recado logo acima do botão)
-        self.btn = ui_min.PillButton(parent, "Aplicar no trecho", self.apply, glyph="ramp", primary=True)
-        self.btn.pack(side="bottom", fill="x", padx=p(parent, 16), pady=(p(parent, 8), p(parent, 16)))
-        self.status = tk.Label(parent, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", width=1)
-        self.status.pack(side="bottom", fill="x", padx=p(parent, 18))
-        self.status.bind("<Configure>", lambda e: self._show_msg())
-        self.status_tip = Tooltip(self.status, "")
+        self._paint_strength()
 
         self.host.ramp.status.trace_add("write", lambda *_: self._ramp_status())
         self.sync()
@@ -212,9 +219,8 @@ class MinRamp:
             sel.sort(key=lambda c: c.get("kind") != "video")
             if sel:
                 c = sel[0]
-                name = _fit(self.seg_name, c.get("name") or tr("Clipe"), (FONT, 10), 150 * self.u)
+                name = _fit(self.seg_name, c.get("name") or tr("Clipe"), (FONT, 9), 170 * self.u)
                 when = f" · {_clock(c.get('start'))} → {_clock(c.get('end'))}"
-        size = 10 if name else 9
         if not name:
             self.seg_name.pack_forget()
             when = tr(NO_CLIP)
@@ -223,12 +229,53 @@ class MinRamp:
         if self.seg_name.cget("text") != name:
             self.seg_name.config(text=name)
         if self.seg_time.cget("text") != when:
-            self.seg_time.config(text=when, font=(FONT, size))
+            self.seg_time.config(text=when)
 
     def on_show(self):
         self.sync()
         if self._tick_job is None:
             self._tick()
+        if self._anim_job is None:
+            self._anim_t0 = time.monotonic()
+            self._anim_job = self.page.after(100, self._animate)   # depois de a tela aparecer
+
+    # ---------- prévia do movimento ----------
+    MOVE, HOLD = 1.4, 0.6   # segundos andando e parada no fim, antes de recomeçar
+
+    def _animate(self):
+        if not self.page.winfo_ismapped():
+            self._anim_job = None
+            return
+        cycle = self.MOVE + self.HOLD
+        t = min(1.0, ((time.monotonic() - self._anim_t0) % cycle) / self.MOVE)
+        self._paint_motion(t)
+        self._anim_job = self.page.after(16, self._animate)
+
+    def _value_at(self, t):
+        ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
+        if not ys:
+            return t
+        x = t * (len(ys) - 1)
+        i = min(int(x), len(ys) - 2)
+        return ys[i] + (ys[i + 1] - ys[i]) * (x - i)
+
+    def _paint_motion(self, t):
+        c, u = self.motion, self.u
+        c.delete("all")
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 40:
+            return
+        round_rect(c, 0, 0, w, h, 12 * u, fill=ui_min.BLOCK, outline=ui_min.BLOCK)
+        pad, cy, r = 26 * u, h / 2, 7 * u
+        x0, x1 = pad, w - pad
+        c.create_line(x0, cy, x1, cy, fill=BORDER, width=max(1, int(2 * u)), capstyle="round")
+        for x in (x0, x1):
+            c.create_line(x, cy - 6 * u, x, cy + 6 * u, fill=BORDER, width=max(1, int(u)))
+        lx = x0 + (x1 - x0) * t   # referência: velocidade constante
+        aa_circle(c, lx, cy, r * 0.6, BORDER)
+        y = self._value_at(t)
+        bx = max(r, min(w - r, x0 + (x1 - x0) * y))   # o elástico passa do fim e volta
+        aa_circle(c, bx, cy, r, ACCENT, "#ffffff", max(1, int(u)))
 
     def _tick(self):
         if not self.page.winfo_ismapped():
@@ -246,7 +293,11 @@ class MinRamp:
 
     _quiet = False
 
+    def _paint_strength(self):
+        self.strength_label.config(text=f"{self.strength.get() * 100:.0f}%")
+
     def _strength_moved(self):
+        self._paint_strength()
         if self._quiet or self.key in (None, "linear"):
             return
         if self._job:
@@ -374,6 +425,57 @@ class MinRamp:
         w, h = c.winfo_width(), c.winfo_height()
         if w < 20:
             return
+        try:
+            self._draw_smooth(c, w, h)
+        except Exception:
+            c.delete("all")
+            self._draw_plain(c, w, h)
+
+    def _draw_smooth(self, c, w, h):
+        """O gráfico desenhado com o Pillow 3x maior e reduzido: o Canvas do Tk não suaviza a curva e as bolinhas."""
+        from PIL import Image, ImageDraw, ImageTk
+        k, u = 3, self.u
+
+        def rgb(color):
+            return tuple(v // 257 for v in c.winfo_rgb(color))
+
+        def P(x, y):
+            return (x * k, y * k)
+
+        def dot(x, y, r, fill):
+            d.ellipse((x * k - r * k, y * k - r * k, x * k + r * k, y * k + r * k), fill=rgb(fill))
+
+        im = Image.new("RGB", (w * k, h * k), rgb(c.cget("bg")))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), radius=12 * u * k, fill=rgb(ui_min.BLOCK))
+        ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
+        sx, sy, _, _ = self._frame()
+        hd = self._cur_handles()
+        lw = max(1, int(u)) * k
+        d.line([P(sx(0), sy(0)), P(sx(1), sy(0))], fill=rgb(BORDER), width=lw)
+        x, y, dash = sx(0), sy(1), 4 * max(1, int(u))
+        while x < sx(1):
+            d.line([P(x, y), P(min(x + dash, sx(1)), y)], fill=rgb(BORDER), width=lw)
+            x += 2 * dash
+        n = len(ys) - 1
+        step = max(1, n // 300)
+        pts = [P(sx(i / n), sy(ys[i])) for i in list(range(0, n, step)) + [n]]
+        d.line(pts, fill=rgb(ACCENT), width=int(3 * u * k), joint="curve")
+        if hd:
+            for i, (ax, ay) in enumerate(((0, 0), (1, 1))):
+                d.line([P(sx(ax), sy(ay)), P(sx(hd[2 * i]), sy(hd[2 * i + 1]))], fill=rgb(MUTED), width=lw)
+        for x, y in ((sx(0), sy(0)), (sx(1), sy(1))):
+            dot(x, y, 5 * u, ACCENT)
+        if hd:
+            for i in range(2):
+                hx, hy = sx(hd[2 * i]), sy(hd[2 * i + 1])
+                r = (8 if i in (self._hover, self._drag) else 6) * u
+                dot(hx, hy, r, ACCENT)
+                dot(hx, hy, r - 2 * u, ui_min.BLOCK)
+        self._graph_img = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS), master=c)
+        c.create_image(0, 0, image=self._graph_img, anchor="nw")
+
+    def _draw_plain(self, c, w, h):
         u = self.u
         round_rect(c, 0, 0, w, h, 12 * u, fill=ui_min.BLOCK, outline=ui_min.BLOCK)
         ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
@@ -429,4 +531,17 @@ def _icon(canvas, curve, x0, y0, x1, y1, color):
     pts = []
     for i, y in enumerate(ys):
         pts += [x0 + i / 40 * (x1 - x0), y1 - (y - lo) / (hi - lo) * (y1 - y0)]
+    try:   # suavizada: desenhada 4x maior com o Pillow e reduzida, por cima do chip (fundo transparente)
+        from PIL import Image, ImageDraw, ImageTk
+        k, pad = 4, 3 * canvas.u
+        X0, Y0 = int(x0 - pad), int(y0 - pad)
+        W, H = int(x1 + pad) + 1 - X0, int(y1 + pad) + 1 - Y0
+        rgb = tuple(v // 257 for v in canvas.winfo_rgb(color))
+        im = Image.new("RGBA", (W * k, H * k), rgb + (0,))
+        xy = [((pts[i] - X0) * k, (pts[i + 1] - Y0) * k) for i in range(0, len(pts), 2)]
+        ImageDraw.Draw(im).line(xy, fill=rgb + (255,), width=int(2 * canvas.u * k), joint="curve")
+        _aa_put(canvas, X0, Y0, ImageTk.PhotoImage(im.resize((W, H), Image.LANCZOS), master=canvas), None)
+        return
+    except Exception:
+        pass
     canvas.create_line(*pts, fill=color, width=2 * canvas.u, capstyle="round", joinstyle="round")

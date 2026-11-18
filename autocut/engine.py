@@ -199,6 +199,7 @@ def speech_regions(info, ffmpeg, cancelled=None):
 SPEECH_PRE, SPEECH_POST = 0.25, 0.08   # folga antes/depois da fala que nenhum corte pode invadir (s): o detector
 # de voz percebe o começo da fala com 100–250 ms de atraso, então a folga antes é maior
 SNAP = 0.04           # quanto a ponta do corte pode andar para cair no ponto mais quieto (s)
+LOUD_KEEP = 0.06      # trecho entre duas pausas com pelo menos isso acima do volume máximo é fala: não vira corte (s)
 
 
 def _outside_speech(silences, speech, pre=SPEECH_PRE, post=SPEECH_POST):
@@ -236,6 +237,7 @@ class Params:
     min_gap: float = 0.3         # intervalo mínimo entre cortes (fala menor é unida ao corte)
     pad_before: float = 0.10     # margem mantida antes da fala recomeçar
     pad_after: float = 0.15      # margem mantida depois da fala terminar
+    protect_speech: bool = False  # True: fala do detector de voz nunca é cortada, mesmo abaixo do volume mínimo
 
 
 def detect_silences(levels, p, duration=None):
@@ -261,16 +263,20 @@ def detect(levels, p, duration=None):
         raw.append([start * STEP, total])
 
     # Intervalo entre cortes: trechos curtos demais entre dois silêncios viram parte do corte (estalos, respiros)…
+    # … só se o trecho não for fala pelo volume: com mais de LOUD_KEEP acima do volume máximo ele fica (palavra curta)
     merged = []
     for s, e in raw:
         if merged and s - merged[-1][1] < p.min_gap:
-            merged[-1][1] = e
-        else:
-            merged.append([s, e])
+            i0, i1 = int(merged[-1][1] / STEP), int(s / STEP)
+            loud = sum(1 for db in levels[i0:i1] if db > hi) * STEP
+            if loud < LOUD_KEEP:
+                merged[-1][1] = e
+                continue
+        merged.append([s, e])
     # … mas fala de verdade (detector de voz) nunca: a última palavra de uma frase dita baixo ou isolada entre
     # duas pausas era engolida pelo corte. Sem o detector, fica como antes (só o volume).
     speech = getattr(levels, "speech", None)
-    if speech:
+    if speech and p.protect_speech:   # desligado: tudo abaixo do volume mínimo vira corte
         merged = _outside_speech(merged, speech)
 
     result, margins = [], []
