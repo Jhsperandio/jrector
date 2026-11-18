@@ -161,7 +161,6 @@ class NavSegments(_Canvas):
         self.bind("<Motion>", self._motion)
         self.bind("<Leave>", lambda e: self._set_hot(None), add="+")
         self.bind("<ButtonRelease-1>", self._click)
-        self._tip = Tooltip(self, "")
         self.draw()
 
     def _index(self, x):
@@ -170,8 +169,7 @@ class NavSegments(_Canvas):
 
     def _set_hot(self, i):
         if i != self.hot:
-            self.hot = i
-            self._tip.text = tr(self.items[i][2]) if i is not None else ""
+            self.hot = i   # só o destaque: sem o nome da tela em balão
             self.draw()
 
     def _motion(self, e):
