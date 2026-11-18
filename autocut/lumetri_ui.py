@@ -74,6 +74,7 @@ while ($null -ne ($p = [Console]::In.ReadLine())) {
 
 _worker = None
 _worker_lock = threading.Lock()
+_last = None   # onde o "LUT de entrada" estava da última vez: ((largura, altura) da janela, x, y em relação a ela)
 
 
 def _start():
@@ -248,10 +249,21 @@ def open_lut_browse():
         time.sleep(0.2)
     time.sleep(0.3)
     _log(f"premiere {pp:#x} na frente: {u32.GetForegroundWindow() == pp}, janela {_rect(pp)}")
+    global _last
     left, top, right, bottom = _rect(pp)
     dpi = (u32.GetDpiForWindow(pp) or 96) / 96
-    opened, label = set(), None
-    for step in range(8):
+    opened, label, words, ox, oy = set(), None, [], left, top
+    if _last and _last[0] == (right - left, bottom - top):
+        # atalho: lê só a faixa onde ele estava da última vez (bem mais rápido que a janela toda)
+        cx, cy = left + _last[1], top + _last[2]
+        box = (max(left, int(cx - 420 * dpi)), max(top, int(cy - 90 * dpi)), min(right, int(cx + 260 * dpi)),
+               min(bottom, int(cy + 90 * dpi)))
+        words = [wd for line in ocr(_grab(box)) for wd in line]
+        label = _label(words)
+        if label:
+            ox, oy = box[0], box[1]
+        _log(f"atalho na última posição {box}: rótulo {label}")
+    for step in range(0 if label else 8):
         shot = _grab((left, top, right, bottom))
         words = [wd for line in ocr(shot) for wd in line]
         label = _label(words)
@@ -285,13 +297,14 @@ def open_lut_browse():
     # a lista fica à direita do nome, na mesma altura: clica no texto dela ("Nenhum" ou o LUT atual); sem texto
     # lido, um pouco à direita do nome. O OCR às vezes junta nome e lista numa linha só: por isso a palavra, não a linha
     lx, ly = label["x"] + label["w"], label["y"] + label["h"] / 2
+    _last = ((right - left, bottom - top), ox + lx / SCALE - left, oy + ly / SCALE - top)
     right_of = [wd for wd in words if wd["x"] > lx and abs(wd["y"] + wd["h"] / 2 - ly) < label["h"]
                 and wd["x"] - lx < 120 * dpi * SCALE]
     if right_of:
         near = min(right_of, key=lambda wd: wd["x"])
-        target = (left + (near["x"] + near["w"] / 2) / SCALE, top + ly / SCALE)
+        target = (ox + (near["x"] + near["w"] / 2) / SCALE, oy + ly / SCALE)
     else:
-        target = (left + lx / SCALE + 50 * dpi, top + ly / SCALE)
+        target = (ox + lx / SCALE + 50 * dpi, oy + ly / SCALE)
     popup = None
     for _ in range(2):   # o primeiro clique às vezes só ativa o painel
         before = set(_windows())

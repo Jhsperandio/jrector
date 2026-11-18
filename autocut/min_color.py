@@ -19,7 +19,7 @@ import time
 import tkinter as tk
 from tkinter import font as tkfont
 
-from . import ui_min
+from . import lumetri_ui, ui_min
 from .min_gallery import SearchField
 from .app import ACCENT, BG, FONT, MUTED, TEXT, Tooltip, round_rect, tr
 from .ui_min import BAD, BLOCK, FILL4, OK, px
@@ -137,6 +137,8 @@ class MinColor:
         self._last_pr = 0.0
         self._fetch_error = ""
         self._armed = False      # a linha de resultado acompanha o status do Color depois de um clique aqui
+        self._refresh_t = 0.0
+        self._refreshing = None  # id do clipe cuja cor o Atualizar cor está exportando de novo
         self._hover = None
         self._tip = None
         self.small = tkfont.Font(root=parent, font=(FONT, 8))
@@ -159,6 +161,9 @@ class MinColor:
         row.pack(side="bottom", fill="x")
         ui_min.RoundIcon(row, "export", "Só exportar o LUT", lambda: self._copy(premiere=False), size=40,
                          glyph_size=12).pack(side="left", padx=(0, px(f, 8)))
+        self.refresh_btn = ui_min.RoundIcon(row, "refresh", "Atualizar cor: lê de novo a cor do clipe no DaVinci",
+                                            self._refresh_color, size=40, glyph_size=12)
+        self.refresh_btn.pack(side="left", padx=(0, px(f, 8)))
         self.btn = ui_min.PillButton(row, "Copiar cor", self._copy, glyph="color", primary=True)
         self.btn.pack(side="left", fill="x", expand=True)
         self.result = tk.Label(f, text="", width=1, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
@@ -207,6 +212,8 @@ class MinColor:
     # ---------- ciclo ----------
     def on_show(self):
         self._fetch()
+        # o leitor de tela (OCR) do Copiar cor leva 1-2 s para abrir: abre já, e não no clique
+        threading.Thread(target=lumetri_ui.warm, daemon=True).start()
         if not self._ticking:
             self._ticking = True
             self.root.after(50, self._tick)
@@ -224,6 +231,8 @@ class MinColor:
             self._watch_premiere()
         if self.btn.enabled == self.color._busy:
             self.btn.set_enabled(not self.color._busy)
+        if self._refreshing and self._refreshing not in self.color._exporting:
+            self._refreshed(self._refreshing)
         self._draw_grid()
         self._draw_cmp()
 
@@ -563,6 +572,44 @@ class MinColor:
             y1 = h - m
             round_rect(c, x0, y1 - ph, x0 + tw, y1, ph / 2, fill="#101010", outline="#101010")
             c.create_text(x0 + tw / 2, y1 - ph / 2, text=text, fill="#e6e6e6", font=self.small)
+
+    # ---------- atualizar ----------
+    def _refresh_color(self):
+        """relê os clipes e exporta de novo a cor do clipe escolhido (ela mudou no DaVinci); o Copiar cor depois
+        usa esse LUT direto, sem esperar o DaVinci"""
+        color = self.color
+        if color._busy or self._refreshing:
+            return
+        if color._resolve() is None:
+            return self._say("Abra o DaVinci com o projeto.", BAD)
+        self._fetch()
+        clip = color._selected()
+        if clip is None:
+            return self._say("Lista de clipes atualizada.", OK)
+        if clip["id"] in color._exporting:
+            return self._say("A cor desse clipe já está sendo lida no DaVinci…", MUTED)
+        self._refreshing, self._refresh_t = clip["id"], time.time() - 1
+        self.refresh_btn.set_enabled(False)
+        self._say(tr("Atualizando a cor de “{0}” no DaVinci…").replace("{0}", clip["name"]), MUTED, raw=True)
+        color.preview(fresh=True)
+        if clip["id"] not in color._exporting:   # nada a exportar (sem DaVinci): libera de novo
+            self._refreshed(clip["id"])
+
+    def _refreshed(self, clip_id):
+        self._refreshing = None
+        self.refresh_btn.set_enabled(True)
+        self._thumbs.pop(clip_id, None)    # o quadro do DaVinci tem o mesmo nome: força reler a miniatura
+        self._tphotos.pop(clip_id, None)
+        self._grid_sig = self._cmp_sig = None
+        lut = self.color.luts.get(clip_id)
+        try:
+            fresh = bool(lut) and os.path.getmtime(lut) >= self._refresh_t
+        except OSError:
+            fresh = False
+        if fresh:
+            self._say("✓ Cor atualizada. O Copiar cor já usa a cor nova.", OK)
+        else:
+            self._say("Não consegui ler a cor do clipe no DaVinci. Tente de novo.", BAD)
 
     # ---------- copiar ----------
     def _copy(self, premiere=True):
