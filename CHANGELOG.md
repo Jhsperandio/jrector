@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.15.0] - 2026-11-17
+
 ### Adicionado
 - **Colar print na timeline (Ctrl+V).** Tire um print (Win+Shift+S, Print Screen ou Ctrl+C numa imagem), clique no Premiere, no DaVinci ou no FilmCraft e aperte Ctrl+V: a imagem entra no cursor, numa trilha livre (no Premiere já escalada para caber inteira no quadro). O print é salvo em Imagens › Jrector Prints e fica no projeto na pasta "Prints" da Galeria. Cada print é colado uma vez só, e um Ctrl+C ou Ctrl+X dentro do editor faz o próximo Ctrl+V colar o que foi copiado no editor (texto e clipes colam como sempre); um print tirado antes de o Jrector abrir não é colado. Liga/desliga em Configurações › Prints.
 
