@@ -89,6 +89,14 @@ def large_title(parent, text, bg=BG, sub=""):
     return t, s
 
 
+def pill(c, x0, y0, x1, y1, fill):
+    """pílula exata (dois círculos e um retângulo): o polígono suavizado deixa as pontas meio quadradas"""
+    r = (y1 - y0) / 2
+    c.create_oval(x0, y0, x0 + 2 * r, y1, fill=fill, outline=fill)
+    c.create_oval(x1 - 2 * r, y0, x1, y1, fill=fill, outline=fill)
+    c.create_rectangle(x0 + r, y0, x1 - r, y1, fill=fill, outline=fill)
+
+
 class _Canvas(tk.Canvas):
     def __init__(self, parent, w, h, cursor="hand2"):
         self.u = unit(parent)
@@ -217,7 +225,7 @@ class StatusPill(_Canvas):
         self.delete("all")
         w, h = self.size()
         color, bg = (OK, OK_BG) if self.ok else (BAD, BAD_BG)
-        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, (h - 1) / 2, fill=bg, outline=bg)
+        pill(self, 0, 0, w - 1, h - 1, bg)
         self.create_text(w / 2, h / 2, text="● " + self.text, fill=color, font=(FONT, 8, "bold"))
 
 
@@ -232,7 +240,7 @@ class Group(tk.Frame):
         if title:
             tk.Label(self, text=tr(title).upper(), bg=bg, fg=MUTED, font=(FONT, 8),
                      anchor="w").pack(fill="x", padx=int(12 * self.u), pady=(0, int(5 * self.u)))
-        self.card = Card(self, BLOCK, radius=12, padx=0, pady=0)
+        self.card = Card(self, BLOCK, radius=12, padx=0, pady=7)
         self.card.pack(fill="x")
         self.body = self.card.inner
         self._rows = 0
@@ -623,9 +631,11 @@ class Switch(_Canvas):
         self.delete("all")
         w, h = self.size()
         fill = _mix(FILL3, GREEN, self.pos)
-        round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, h / 2, fill=fill, outline=fill)
+        pill(self, 0, 0, w - 1, h - 1, fill)
         r = h / 2 - 2 * self.u
         x = h / 2 + self.pos * (w - h)
+        shade = _mix(fill, "#000000", 0.25)
+        self.create_oval(x - r, h / 2 - r + self.u, x + r, h / 2 + r + self.u, fill=shade, outline=shade)
         self.create_oval(x - r, h / 2 - r, x + r, h / 2 + r, fill="#ffffff", outline="#ffffff")
 
 
@@ -648,9 +658,9 @@ class MinSlider(Slider):
         cy, u = h / 2, self.u
         frac = (min(self.hi, max(self.lo, self._value())) - self.lo) / (self.hi - self.lo)
         x = 11 + frac * (w - 22)
-        round_rect(self, 11 - 2 * u, cy - 2 * u, w - 11 + 2 * u, cy + 2 * u, 2 * u, fill=FILL3, outline=FILL3)
+        pill(self, 11 - 2 * u, cy - 2 * u, w - 11 + 2 * u, cy + 2 * u, FILL3)
         if x > 11:
-            round_rect(self, 11 - 2 * u, cy - 2 * u, x, cy + 2 * u, 2 * u, fill=ACCENT, outline=ACCENT)
+            pill(self, 11 - 2 * u, cy - 2 * u, x, cy + 2 * u, ACCENT)
         k = self.knob * u
         self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline="#c7c7cc")
 
