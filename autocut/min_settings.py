@@ -72,6 +72,23 @@ class MinSettings:
                              justify="left", wraplength=px(parent, 320))
         self.note.pack(fill="x", pady=(px(parent, 10), 0))
 
+        # colar print: Ctrl+V com uma imagem copiada põe a imagem na timeline (printpaste)
+        prints = getattr(host, "prints", None)
+        if prints is not None:
+            ui_min.caption(body, "Prints", BG).pack(fill="x", pady=(px(parent, 18), px(parent, 6)))
+            prow = Card(body, BLOCK, radius=12, padx=12, pady=8)
+            prow.pack(fill="x")
+            glyph_label(prow.inner, "keyboard", BLOCK, fg=TEXT, size=11).pack(side="left")
+            tk.Label(prow.inner, text=tr("Ctrl+V cola o print na timeline"), bg=BLOCK, fg=TEXT,
+                     font=(FONT, 10)).pack(side="left", padx=10)
+            self.prints_on = tk.BooleanVar(value=prints.on)
+            ui_min.Switch(prow.inner, self.prints_on, command=lambda: prints.set_on(self.prints_on.get())).pack(
+                side="right")
+            tk.Label(body, text=tr("Tire um print (Win+Shift+S ou Print Screen), clique na timeline e aperte Ctrl+V: "
+                                   "a imagem entra no cursor, numa trilha livre. Salvos em Imagens › Jrector Prints."),
+                     bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                     wraplength=px(parent, 320)).pack(fill="x", pady=(px(parent, 6), 0))
+
         self._paint_bindings()
         self._job = None
 

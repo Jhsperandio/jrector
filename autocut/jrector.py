@@ -14,7 +14,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from . import finder, i18n, paths, settings, tray, ui_min, updater
+from . import finder, i18n, paths, printpaste, settings, tray, ui_min, updater
 from .capmarker import CapMarker
 from .ramp import Ramp
 from .color import Color
@@ -124,6 +124,7 @@ class Jrector:
         self.gallery = Gallery(root, self.pages["gallery_full"], self)
         self.color = Color(root, self.pages["color_full"], self)
         self.effects._rebuild_items()   # presets da Galeria entram no buscador e nos atalhos
+        self.prints = printpaste.PrintPaste(self)   # Ctrl+V com um print na área de transferência: vai para a timeline
         # as mínimas
         self.screens = {"cut": MinCut(self.pages["cut"], self), "color": MinColor(self.pages["color"], self),
                         "ramp": MinRamp(self.pages["ramp"], self), "download": MinDownload(self.pages["download"], self),
