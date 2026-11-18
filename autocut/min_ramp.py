@@ -19,7 +19,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from . import curves, ui_min
-from .app import ACCENT, BG, BORDER, FONT, MUTED, Tooltip, round_rect, tr
+from .app import ACCENT, BG, BORDER, FONT, MUTED, Tooltip, _aa_put, aa_circle, round_rect, tr
 
 LINEAR = (1 / 3, 1 / 3, 2 / 3, 2 / 3)
 # chave, nome (tooltip), preset do Ramp que é a força 0,5, versão forte (força 1)
@@ -272,10 +272,10 @@ class MinRamp:
         for x in (x0, x1):
             c.create_line(x, cy - 6 * u, x, cy + 6 * u, fill=BORDER, width=max(1, int(u)))
         lx = x0 + (x1 - x0) * t   # referência: velocidade constante
-        c.create_oval(lx - r * 0.6, cy - r * 0.6, lx + r * 0.6, cy + r * 0.6, fill=BORDER, outline="")
+        aa_circle(c, lx, cy, r * 0.6, BORDER)
         y = self._value_at(t)
         bx = max(r, min(w - r, x0 + (x1 - x0) * y))   # o elástico passa do fim e volta
-        c.create_oval(bx - r, cy - r, bx + r, cy + r, fill=ACCENT, outline="#ffffff", width=max(1, int(u)))
+        aa_circle(c, bx, cy, r, ACCENT, "#ffffff", max(1, int(u)))
 
     def _tick(self):
         if not self.page.winfo_ismapped():
@@ -425,6 +425,57 @@ class MinRamp:
         w, h = c.winfo_width(), c.winfo_height()
         if w < 20:
             return
+        try:
+            self._draw_smooth(c, w, h)
+        except Exception:
+            c.delete("all")
+            self._draw_plain(c, w, h)
+
+    def _draw_smooth(self, c, w, h):
+        """O gráfico desenhado com o Pillow 3x maior e reduzido: o Canvas do Tk não suaviza a curva e as bolinhas."""
+        from PIL import Image, ImageDraw, ImageTk
+        k, u = 3, self.u
+
+        def rgb(color):
+            return tuple(v // 257 for v in c.winfo_rgb(color))
+
+        def P(x, y):
+            return (x * k, y * k)
+
+        def dot(x, y, r, fill):
+            d.ellipse((x * k - r * k, y * k - r * k, x * k + r * k, y * k + r * k), fill=rgb(fill))
+
+        im = Image.new("RGB", (w * k, h * k), rgb(c.cget("bg")))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), radius=12 * u * k, fill=rgb(ui_min.BLOCK))
+        ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
+        sx, sy, _, _ = self._frame()
+        hd = self._cur_handles()
+        lw = max(1, int(u)) * k
+        d.line([P(sx(0), sy(0)), P(sx(1), sy(0))], fill=rgb(BORDER), width=lw)
+        x, y, dash = sx(0), sy(1), 4 * max(1, int(u))
+        while x < sx(1):
+            d.line([P(x, y), P(min(x + dash, sx(1)), y)], fill=rgb(BORDER), width=lw)
+            x += 2 * dash
+        n = len(ys) - 1
+        step = max(1, n // 300)
+        pts = [P(sx(i / n), sy(ys[i])) for i in list(range(0, n, step)) + [n]]
+        d.line(pts, fill=rgb(ACCENT), width=int(3 * u * k), joint="curve")
+        if hd:
+            for i, (ax, ay) in enumerate(((0, 0), (1, 1))):
+                d.line([P(sx(ax), sy(ay)), P(sx(hd[2 * i]), sy(hd[2 * i + 1]))], fill=rgb(MUTED), width=lw)
+        for x, y in ((sx(0), sy(0)), (sx(1), sy(1))):
+            dot(x, y, 5 * u, ACCENT)
+        if hd:
+            for i in range(2):
+                hx, hy = sx(hd[2 * i]), sy(hd[2 * i + 1])
+                r = (8 if i in (self._hover, self._drag) else 6) * u
+                dot(hx, hy, r, ACCENT)
+                dot(hx, hy, r - 2 * u, ui_min.BLOCK)
+        self._graph_img = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS), master=c)
+        c.create_image(0, 0, image=self._graph_img, anchor="nw")
+
+    def _draw_plain(self, c, w, h):
         u = self.u
         round_rect(c, 0, 0, w, h, 12 * u, fill=ui_min.BLOCK, outline=ui_min.BLOCK)
         ys = self._preview[1] if self._preview is not None else self.host.ramp.lut
@@ -480,4 +531,17 @@ def _icon(canvas, curve, x0, y0, x1, y1, color):
     pts = []
     for i, y in enumerate(ys):
         pts += [x0 + i / 40 * (x1 - x0), y1 - (y - lo) / (hi - lo) * (y1 - y0)]
+    try:   # suavizada: desenhada 4x maior com o Pillow e reduzida, por cima do chip (fundo transparente)
+        from PIL import Image, ImageDraw, ImageTk
+        k, pad = 4, 3 * canvas.u
+        X0, Y0 = int(x0 - pad), int(y0 - pad)
+        W, H = int(x1 + pad) + 1 - X0, int(y1 + pad) + 1 - Y0
+        rgb = tuple(v // 257 for v in canvas.winfo_rgb(color))
+        im = Image.new("RGBA", (W * k, H * k), rgb + (0,))
+        xy = [((pts[i] - X0) * k, (pts[i + 1] - Y0) * k) for i in range(0, len(pts), 2)]
+        ImageDraw.Draw(im).line(xy, fill=rgb + (255,), width=int(2 * canvas.u * k), joint="curve")
+        _aa_put(canvas, X0, Y0, ImageTk.PhotoImage(im.resize((W, H), Image.LANCZOS), master=canvas), None)
+        return
+    except Exception:
+        pass
     canvas.create_line(*pts, fill=color, width=2 * canvas.u, capstyle="round", joinstyle="round")
