@@ -218,10 +218,15 @@ def _mix(c1, c2, t):
 
 def round_rect(c, x1, y1, x2, y2, r, **kw):
     """Retângulo de cantos arredondados num Canvas."""
+    # arcos de círculo de verdade: o polígono suavizado do Tk (smooth=True) quase não arredondava (raio de ~1 px)
     r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-    return c.create_polygon(pts, smooth=True, splinesteps=16, **kw)
+    n = max(3, int(r))
+    pts = []
+    for cx, cy, start in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+        for i in range(n + 1):
+            ang = math.radians(start + 90 * i / n)
+            pts += [cx + r * math.cos(ang), cy + r * math.sin(ang)]
+    return c.create_polygon(pts, **kw)
 
 
 def mask_corners(c, w, h, r, color):
