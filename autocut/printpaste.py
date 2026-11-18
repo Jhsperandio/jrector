@@ -1,8 +1,10 @@
 """Jrector · colar print: com uma imagem na área de transferência (print do Windows, Win+Shift+S, Ctrl+C numa
 imagem), Ctrl+V no Premiere, no DaVinci ou no FilmCraft põe a imagem na timeline, no cursor, numa trilha livre.
 
-O gancho de teclado só engole o Ctrl+V quando o editor está na frente E a área de transferência tem uma imagem;
-em qualquer outro caso (texto, clipes copiados no próprio editor, outro programa) a tecla passa normal. O print é
+O gancho de teclado só engole o Ctrl+V quando o editor está na frente, a área de transferência tem uma imagem e
+essa imagem ainda não foi usada. Cada print é colado uma vez; Ctrl+C/Ctrl+X dentro do editor também "gasta" o print
+que estava copiado (o editor guarda os clipes copiados por conta própria e a imagem continua na área de
+transferência do Windows: sem isso, o Ctrl+V seguinte colava o print em vez dos clipes). O print é
 salvo como PNG em Imagens\\Jrector Prints e entra no projeto na pasta "Prints" da Galeria. No Premiere a imagem é
 escalada para caber inteira no quadro da sequência.
 """
@@ -18,7 +20,7 @@ from . import keybinds, paths
 CONFIG_FILE = os.path.join(paths.DATA_DIR, "printpaste.json")
 OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "Jrector Prints")
 CATEGORY = "Prints"
-VK_V = 0x56
+VK_V, VK_C, VK_X = 0x56, 0x43, 0x58
 CF_DIB, CF_DIBV5 = 8, 17
 
 user32 = ctypes.windll.user32
@@ -56,11 +58,24 @@ class PrintPaste:
         self.on = bool(self.cfg.get("on", True))
         self._last = None   # (número da área de transferência, arquivo salvo): o mesmo print não vira outro PNG
         self._busy = False
+        # número da área de transferência já usado (colado ou "gasto" por um Ctrl+C no editor). Começa com o de agora:
+        # um print que já estava copiado antes de o Jrector abrir não sequestra o primeiro Ctrl+V
+        self._used = user32.GetClipboardSequenceNumber()
         self.hook = keybinds.KeyHook(lambda b: self.root.after(0, self.paste))
-        self.hook.set_bindings({(keybinds.MOD_CTRL, VK_V): {"kind": "lib"}})   # "lib": vale nos três editores
+        # "lib": vale nos três editores. Ctrl+C / Ctrl+X nunca são engolidos: só marcam o print como gasto
+        self.hook.set_bindings({(keybinds.MOD_CTRL, VK_V): {"kind": "lib", "act": "paste"},
+                                (keybinds.MOD_CTRL, VK_C): {"kind": "lib", "act": "copy"},
+                                (keybinds.MOD_CTRL, VK_X): {"kind": "lib", "act": "copy"}})
         self.hook.enabled = self.on
-        self.hook.should_fire = lambda binding: self.on and clipboard_has_image()
+        self.hook.should_fire = self._should_fire
         self.hook.start()
+
+    def _should_fire(self, binding):
+        seq = user32.GetClipboardSequenceNumber()
+        if binding.get("act") == "copy":   # copiou no editor: o Ctrl+V seguinte é dele
+            self._used = seq
+            return False
+        return self.on and seq != self._used and clipboard_has_image()
 
     def set_on(self, on):
         self.on = bool(on)
@@ -99,6 +114,7 @@ class PrintPaste:
             return self._toast(f"Não deu para salvar o print: {e}", False)
         if not path:
             return
+        self._used = user32.GetClipboardSequenceNumber()   # cada print entra uma vez só
         name = os.path.splitext(os.path.basename(path))[0]
         self._busy = True
 
