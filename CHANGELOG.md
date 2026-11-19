@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.17.0] - 2026-11-18
+
 ### Mudado
 - **Finder: a busca abre só com a barra de pesquisa.** A lista aparece quando você começa a digitar (os recentes não aparecem mais com o campo vazio). O painel tem cantos bem arredondados com a borda lisa (sem serrilhado) e uma sombra suave, no visual do Spotlight.
 
