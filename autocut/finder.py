@@ -11,7 +11,7 @@ from ctypes import wintypes
 from tkinter import font as tkfont
 from tkinter import messagebox
 
-from . import keybinds, link, paths, presets
+from . import glass, keybinds, link, paths, presets
 from .app import (G, ON_FG, ACCENT, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, CUT_FG, FIELD, FONT, MARGIN_FG, MAX_LINE, MUTED,
                   MONO, PANEL, TEXT, RoundFrame, Toggle, make_button, round_rect)
 
@@ -26,6 +26,7 @@ SCALE, ROW_H, HEAD_H, VISIBLE_ROWS, WIDTH, LIST_W = 1.0, 36, 26, 9, 380, 356
 # visual do buscador (Spotlight do Mac): painel arredondado com borda fina, lupa e texto grande, linha fina embaixo
 # do campo, linhas com ícone num quadradinho colorido, a escolhida em azul
 POP_BG, POP_LINE, POP_SEP = PANEL, G("#4a4a4a"), BORDER
+POP_RADIUS = 18   # canto do painel (liso: desenhado pelo glass.GlassBackdrop)
 POP_KEY = G("#3a3a3c")   # fundo da tecla (como as teclas dos Ajustes)
 KIND_COLOR = {"video": "#5e5ce6", "dvfx": "#5e5ce6", "fcfx": "#5e5ce6", "audio": "#ff375f", "fcafx": "#ff375f",
               "vtrans": "#bf5af2", "atrans": "#bf5af2", "dvtrans": "#bf5af2", "dvatrans": "#bf5af2",
@@ -797,27 +798,29 @@ class Finder:
         pop.withdraw()
         pop.overrideredirect(True)
         pop.attributes("-topmost", True)
-        pop.configure(bg=KEY_COLOR)
-        pop.attributes("-transparentcolor", KEY_COLOR)
+        pop.configure(bg=POP_BG)
         self.pop = pop
+        # o painel arredondado (borda lisa, aro e sombra) é outra janela, por baixo; esta fica retangular e recuada
+        self.glass = glass.GlassBackdrop(pop, POP_BG, POP_LINE, radius=round(POP_RADIUS * SCALE))
         families = set(tkfont.families(pop))
         self.icon_family = next((f for f in ICON_FONTS if f in families), FONT)
-        frame = RoundFrame(pop, POP_BG, radius=12, padx=0, pady=0, outline=POP_LINE)
+        frame = RoundFrame(pop, POP_BG, radius=0, padx=0, pady=0, outline=POP_BG)
         frame.pack(fill="both", expand=True)
         self.pop_frame = frame
-        frame.config(width=WIDTH)        # largura fixa; a altura acompanha os resultados
+        frame.config(width=WIDTH - 2 * self.glass.inset)   # largura fixa; a altura acompanha os resultados
+        pop.bind("<Configure>", lambda e: e.widget is pop and self.glass.sync())
         f = frame.inner
         self.query = tk.StringVar()
         top = tk.Frame(f, bg=POP_BG)
-        top.pack(fill="x", padx=16, pady=(round(12 * SCALE), round(10 * SCALE)))
+        top.pack(fill="x", padx=16 - self.glass.inset, pady=round(10 * SCALE) - self.glass.inset // 2)
         tk.Label(top, text="\uE721", bg=POP_BG, fg=MUTED, font=(self.icon_family, fs(15))).pack(side="left")
         self.entry = tk.Entry(top, textvariable=self.query, bg=POP_BG, fg=TEXT, insertbackground=ACCENT,
                               relief="flat", font=(FONT, fs(16)), highlightthickness=0, bd=0)
         self.entry.pack(side="left", fill="x", expand=True, padx=(12, 0))
-        tk.Frame(f, bg=POP_SEP, height=1).pack(fill="x", padx=1)
+        # a linha e a lista só aparecem quando se digita algo: vazio, o buscador é só a barra de busca
+        self.sep = tk.Frame(f, bg=POP_SEP, height=1)
         self.list = tk.Canvas(f, bg=POP_BG, highlightthickness=0, width=LIST_W,
                               height=ROW_H * VISIBLE_ROWS)
-        self.list.pack(fill="both", padx=12, pady=(8, 10))
         self.query.trace_add("write", lambda *_: self._search())
         for key, fn in (("<Escape>", lambda e: self.hide_popup()), ("<Return>", lambda e: self.apply_selected()),
                         ("<Down>", lambda e: self._move(1)), ("<Up>", lambda e: self._move(-1)),
@@ -851,6 +854,7 @@ class Finder:
         self.pop.deiconify()
         self.pop.lift()
         self.pop.update()
+        self.glass.sync()
         force_foreground(int(self.pop.wm_frame(), 16))
         self.entry.focus_force()
 
@@ -861,6 +865,7 @@ class Finder:
 
     def hide_popup(self):
         self.pop.withdraw()
+        self.glass.hide()
         if self._pick:   # fechou sem escolher (Esc ou clicou fora)
             pick, self._pick = self._pick, None
             pick(None)
@@ -870,10 +875,7 @@ class Finder:
         groups = {k: [] for k, _ in SECTIONS}
         usage = self.cache["usage"]
         pool = [i for i in self.items if self.target is None or keybinds.host_of(i["kind"]) in (None, self.target)]
-        if not q:
-            by_key = {i["key"]: i for i in pool}
-            groups["recent"] = [(0, by_key[k]) for k in self.cache["recent"] if k in by_key][:8]
-        else:
+        if q:
             for item in pool:
                 s = match_score(q, item["name"])
                 if s is None and item["kind"] == "preset" and all(t in norm(item["sub"]) for t in norm(q).split()):
@@ -901,6 +903,19 @@ class Finder:
     def _draw(self):
         c = self.list
         c.delete("all")
+        searching = bool(self.query.get().strip())
+        if searching != bool(c.winfo_manager()):
+            if searching:
+                self.sep.pack(fill="x", pady=(round(10 * SCALE) - self.glass.inset // 2, 0))
+                c.pack(fill="both", padx=12 - self.glass.inset, pady=(8, 10 - self.glass.inset // 2))
+            else:
+                self.sep.pack_forget()
+                c.pack_forget()
+        if not searching:
+            if hasattr(self, "pop_frame"):
+                self.pop.update_idletasks()
+                self.pop_frame._fit()
+            return
         layout = self._layout()
         view_h = ROW_H * VISIBLE_ROWS
         total = layout[-1][0] + layout[-1][1] if layout else 0
