@@ -222,6 +222,21 @@ class MinDownload:
         self.fmt = ui_min.Segmented(r, (("video", "Vídeo"), ("audio", "Só áudio")),
                                     lambda k: self._mode(k == "audio"), value="video")
         self.fmt.pack(side="right")
+        # pasta: onde o arquivo é salvo (a escolhida, ou a do projeto quando "sincronizar" está ligado),
+        # com os botões de escolher outra e de abrir no Explorer
+        r = g.row(pady=6)
+        ui_min.SettingIcon(r, "folder", ui_min.TEAL).pack(side="left", padx=(0, px(parent, 10)))
+        tk.Label(r, text=tr("Pasta"), bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w").pack(side="left")
+        ui_min.RoundIcon(r, "open", "Abrir pasta", self._open_folder, size=28, glyph_size=10).pack(
+            side="right")
+        ui_min.RoundIcon(r, "folder", "Escolher pasta", self._pick_folder, size=28, glyph_size=10).pack(
+            side="right", padx=(0, px(parent, 6)))
+        self.folder_lbl = tk.Label(r, text="", bg=BLOCK, fg=MUTED, font=(FONT, 9), anchor="e", width=1,
+                                   cursor="hand2")
+        self.folder_lbl.pack(side="left", fill="x", expand=True, padx=(px(parent, 10), px(parent, 8)))
+        self.folder_lbl.bind("<ButtonRelease-1>", lambda e: self._pick_folder())
+        self.folder_lbl.bind("<Configure>", lambda e: self._paint_folder())
+        self._folder_tip = ui_min.Tooltip(self.folder_lbl, "")
         self.trim_var = tk.BooleanVar(value=False)
         self.trim_row = g.switch_row("Trecho", self.trim_var, command=self._trim_switched, icon="cut",
                                      icon_bg=ui_min.ORANGE)
@@ -630,6 +645,32 @@ class MinDownload:
             self.prog.pack_forget()
             self._prog_shown = False
 
+    # ---------- pasta ----------
+    def _paint_folder(self):
+        folder = os.path.normpath(self.host.download.target_folder()[0])
+        w = self.folder_lbl.winfo_width()
+        text = folder if w < 20 or self.fonts["small"].measure(folder) <= w - 4 else "…" + folder[-200:]
+        if text != folder:   # corta pelo começo: o fim do caminho é o que importa
+            f = self.fonts["small"]
+            while len(text) > 2 and f.measure(text) > w - 4:
+                text = "…" + text[2:]
+        if self.folder_lbl.cget("text") != text:
+            self.folder_lbl.config(text=text)
+        self._folder_tip.text = folder
+
+    def _pick_folder(self):
+        d = self.host.download
+        d.pick_folder()
+        d.cfg["folder"] = d.folder.get()   # guarda já (o Downloader só salvava ao fechar o Jrector)
+        downloader.save_config(d.cfg)
+        self._paint_folder()
+
+    def _open_folder(self):
+        try:
+            self.host.download.open_folder()
+        except OSError as e:
+            self._show_progress(0, tr("Não deu para abrir a pasta: ") + str(e), CUT_FG)
+
     def _refresh_button(self):
         app_name, _ = self.host.download.target()
         verb = tr("Baixar trecho") if self.trim_on else tr("Baixar")
@@ -643,6 +684,7 @@ class MinDownload:
             return   # só acompanha com a tela aberta; on_show retoma
         self._poll_job = self.root.after(250, self._poll)
         self._refresh_button()
+        self._paint_folder()   # a pasta muda com o projeto aberto quando "sincronizar" está ligado
         if self._note:
             self._show_progress(0, self._note, CUT_FG)
             return

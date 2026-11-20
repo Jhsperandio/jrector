@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Adicionado
+- **Downloader: escolher pasta e abrir pasta.** Na seção Download, a linha "Pasta" mostra onde o arquivo vai ser salvo (a pasta do projeto quando a sincronização está ligada), com um botão para escolher outra pasta e outro para abrir a pasta no Explorer. A pasta escolhida fica guardada na hora.
+
 ## [3.17.0] - 2026-11-18
 
 ### Mudado
