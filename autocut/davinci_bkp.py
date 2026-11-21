@@ -12,6 +12,7 @@ sobrescrito: um arquivo com o mesmo nome e o mesmo tamanho é reaproveitado; com
 import os
 import re
 import shutil
+import time
 
 # pastas da estrutura padrão (nomes exatos)
 PROJECT, RAW, ASSETS, PREVIEW, FINAL, THUMB = ("1. Projeto", "2. Brutas", "3. Assets", "4. Preview",
@@ -30,7 +31,9 @@ DEST = {VOICE: PROJECT, CAMERA: RAW, MUSIC: os.path.join(ASSETS, "Trilha"), SFX:
 BINS = {VOICE: "Projeto/Locução", CAMERA: "Brutas", MUSIC: "Assets/Trilha", SFX: "Assets/SFX",
         PRINT: "Assets/Prints", SCREEN: "Assets/Capturas de tela"}
 TIMELINE_BIN = "Timelines"
-BEFORE_DRP = "_antes_do_bkp.drp"
+BEFORE_DRP = "_antes_do_bkp"   # 1. Projeto\Backup\_antes_do_bkp <data>.drp
+BACKUP = "Backup"              # dentro de 1. Projeto: o backup de antes do BKP e os .drp substituídos
+CAPTURE = "Capture"            # a locução vai para 1. Projeto\<projeto>\Capture\<timeline>, como o DaVinci grava
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 CAMERA_EXT = {".mp4", ".mov", ".mxf"}
@@ -200,7 +203,7 @@ def plan(clips, video_dir, overrides=None, project=""):
         if cat not in DEST:
             entry["action"] = SKIP
             continue
-        folder = os.path.join(video_dir, DEST[cat])
+        folder = voice_folder(path, video_dir, project) if cat == VOICE else os.path.join(video_dir, DEST[cat])
         size = _size(path)
         if size is None and not os.path.isfile(path):
             entry["action"] = OFFLINE
@@ -218,6 +221,25 @@ def plan(clips, video_dir, overrides=None, project=""):
         entry.update(action=REUSE if reuse else COPY, dest=dest)
         by_src[key] = entry
     return {"video_dir": video_dir, "project": project, "entries": entries, "timelines": timelines}
+
+
+def _safe(name):
+    """nome de projeto que serve de nome de arquivo/pasta"""
+    return re.sub(r'[<>:"/\\|?*]', "_", (name or "").strip()).rstrip(". ") or "Projeto"
+
+
+def _stamp(t=None):
+    return time.strftime("%Y-%m-%d %H-%M-%S", time.localtime(t))
+
+
+def voice_folder(path, video_dir, project):
+    """Pasta da locução, igual à que o DaVinci cria ao gravar com "Save clips to" apontando para 1. Projeto:
+    1. Projeto\\<projeto>\\Capture\\<timeline>. A parte do Capture em diante vem do caminho original
+    (...\\<projeto>\\Capture\\Timeline 1\\Audio 1.wav); sem Capture no caminho, fica em <projeto>\\Capture."""
+    parts = os.path.normpath(path).split(os.sep)[:-1]
+    idx = max((i for i, p in enumerate(parts) if p.lower() == CAPTURE.lower()), default=None)
+    tail = parts[idx + 1:] if idx is not None else []
+    return os.path.join(video_dir, PROJECT, _safe(project), CAPTURE, *tail)
 
 
 def counts(entries):
@@ -263,11 +285,11 @@ def _copy(src, dest, size):
 def apply(plan_, link, progress=None):
     """Executa o plano (numa thread fora da interface). progress(fração 0-1, texto) é chamado a cada passo.
 
-    1. exporta 1. Projeto\\_antes_do_bkp.drp (se falhar, para aqui: nada é copiado);
+    1. exporta 1. Projeto\\Backup\\_antes_do_bkp <data>.drp (se falhar, para aqui: nada é copiado);
     2. copia cada arquivo (nunca move) e confere o tamanho; reaproveita o que já está lá;
     3. reaponta o clipe (ReplaceClip) e confere que o caminho mudou;
     4. organiza os bins e apaga os antigos que ficaram vazios;
-    5. salva e exporta 1. Projeto\\<projeto>.drp.
+    5. salva e exporta 1. Projeto\\<projeto>.drp; o de antes vai para 1. Projeto\\Backup\\<projeto> <data>.drp.
     Devolve o resumo: {copied, reused, relinked, in_place, offline, skipped, errors: [texto], drp, before_drp}."""
     def say(frac, text):
         if progress:
@@ -285,7 +307,12 @@ def apply(plan_, link, progress=None):
         return summary
 
     say(0.0, "Exportando o backup do projeto…")
-    before = _free_name(os.path.join(project_dir, BEFORE_DRP))
+    before = _free_name(os.path.join(project_dir, BACKUP, f"{BEFORE_DRP} {_stamp()}.drp"))
+    try:
+        os.makedirs(os.path.dirname(before), exist_ok=True)
+    except OSError as e:
+        summary["errors"].append(f"Não deu para criar {os.path.dirname(before)}: {e}")
+        return summary
     ok, err = link.export_drp(before)
     if not ok:
         summary["errors"].append("O backup do projeto (.drp) falhou, nada foi copiado: " + (err or "sem motivo"))
@@ -338,12 +365,34 @@ def apply(plan_, link, progress=None):
         summary["errors"].append("Bins: " + (err or "não organizou"))
 
     say(0.94, "Salvando e exportando o projeto…")
-    name = re.sub(r'[<>:"/\\|?*]', "_", plan_.get("project") or "Projeto")
-    final = _free_name(os.path.join(project_dir, name + ".drp"))
-    ok, err = link.export_drp(final)
-    if ok:
-        summary["drp"] = final
-    else:
-        summary["errors"].append("O .drp final não foi exportado: " + (err or "sem motivo"))
+    _publish(link, project_dir, _safe(plan_.get("project")), summary)
     say(1.0, "Pronto.")
     return summary
+
+
+def _publish(link, project_dir, name, summary):
+    """Exporta 1. Projeto\\<projeto>.drp no lugar do de antes, que vai para 1. Projeto\\Backup com a data dele.
+    O novo é exportado primeiro com outro nome: se a exportação falhar, o .drp de antes fica onde estava."""
+    final = os.path.join(project_dir, name + ".drp")
+    fresh = _free_name(os.path.join(project_dir, name + " (novo).drp"))
+    ok, err = link.export_drp(fresh)
+    if not ok:
+        summary["errors"].append("O .drp final não foi exportado: " + (err or "sem motivo"))
+        return
+    if os.path.exists(final):
+        try:
+            old = _free_name(os.path.join(project_dir, BACKUP, f"{name} {_stamp(os.path.getmtime(final))}.drp"))
+            os.makedirs(os.path.dirname(old), exist_ok=True)
+            os.rename(final, old)   # rename não sobrescreve no Windows
+        except OSError as e:
+            summary["drp"] = fresh
+            summary["errors"].append(f"O .drp de antes não foi para {BACKUP} ({e}); o novo ficou como "
+                                     f"{os.path.basename(fresh)}")
+            return
+    try:
+        os.rename(fresh, final)
+    except OSError as e:
+        summary["drp"] = fresh
+        summary["errors"].append(f"O .drp novo ficou como {os.path.basename(fresh)}: {e}")
+        return
+    summary["drp"] = final

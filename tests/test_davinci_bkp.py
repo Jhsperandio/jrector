@@ -145,6 +145,20 @@ class PlanTest(TempDirTest):
         self.assertEqual([(e["category"], e["action"]) for e in p["entries"]],
                          [(bkp.VOICE, bkp.IN_PLACE), (bkp.MUSIC, bkp.IN_PLACE)])
 
+    def test_voice_goes_to_davinci_like_capture_folder(self):
+        src = self.write(os.path.join("Locução", "New Project 3", "Capture", "Timeline 1", "Audio 1_036.L.wav"), b"v")
+        loose = self.write(os.path.join("Downloads", "fala.wav"), b"f")
+        p = bkp.plan([clip("1", src), clip("2", loose)], self.video, {"2": bkp.VOICE}, project="Meu: vídeo")
+        dests = [e["dest"] for e in p["entries"]]
+        self.assertEqual(dests, [
+            os.path.join(self.video, "1. Projeto", "Meu_ vídeo", "Capture", "Timeline 1", "Audio 1_036.L.wav"),
+            os.path.join(self.video, "1. Projeto", "Meu_ vídeo", "Capture", "fala.wav")])
+        # depois de copiada, continua sendo locução e fica onde está
+        os.makedirs(os.path.dirname(dests[0]))
+        shutil.copy(src, dests[0])
+        e = bkp.plan([clip("1", dests[0], duration="00:00:02:00")], self.video, project="Meu: vídeo")["entries"][0]
+        self.assertEqual((e["category"], e["action"]), (bkp.VOICE, bkp.IN_PLACE))
+
     def test_override_category(self):
         src = self.write(os.path.join("Downloads", "song.mp3"), b"x")
         e = bkp.plan([clip("1", src)], self.video, {"1": bkp.SFX})["entries"][0]
@@ -209,6 +223,31 @@ class ApplyTest(TempDirTest):
         self.assertEqual(link.bins, {"Assets/SFX": ["2"], "Timelines": ["t"]})
         self.assertEqual(s["drp"], os.path.join(self.video, "1. Projeto", "P.drp"))
         self.assertTrue(os.path.isfile(self.a) and os.path.isfile(self.b))   # originais intactos
+
+    def test_drp_is_replaced_and_old_goes_to_backup(self):
+        project = os.path.join(self.video, "1. Projeto")
+        s1 = bkp.apply(bkp.plan(self.clips, self.video, project="P"), FakeLink())
+        self.assertEqual(s1["drp"], os.path.join(project, "P.drp"))
+        self.assertEqual(os.path.dirname(s1["before_drp"]), os.path.join(project, "Backup"))
+        with open(s1["drp"], "wb") as fh:
+            fh.write(b"drp antigo")
+        s2 = bkp.apply(bkp.plan(self.clips, self.video, project="P"), FakeLink())
+        self.assertEqual(s2["drp"], os.path.join(project, "P.drp"))
+        self.assertEqual([f for f in os.listdir(project) if f.endswith(".drp")], ["P.drp"])
+        backup = os.listdir(os.path.join(project, "Backup"))
+        old = [f for f in backup if f.startswith("P ")]
+        self.assertEqual(len(old), 1)
+        with open(os.path.join(project, "Backup", old[0]), "rb") as fh:
+            self.assertEqual(fh.read(), b"drp antigo")
+        self.assertEqual(len([f for f in backup if f.startswith("_antes_do_bkp")]), 2)
+
+    def test_failed_final_export_keeps_old_drp(self):
+        bkp.apply(bkp.plan(self.clips, self.video, project="P"), FakeLink())
+        final = os.path.join(self.video, "1. Projeto", "P.drp")
+        s = bkp.apply(bkp.plan(self.clips, self.video, project="P"), FakeLink(fail_export_at=2))
+        self.assertEqual(s["drp"], "")
+        self.assertTrue(os.path.isfile(final))
+        self.assertEqual(len(s["errors"]), 1)
 
     def test_second_run_does_not_duplicate(self):
         bkp.apply(bkp.plan(self.clips, self.video, project="P"), FakeLink())
