@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.19.0] - 2026-11-21
+
 ### Adicionado
 - **Davinci BKP.** Tela nova que organiza um vídeo do DaVinci como se ele tivesse um arquivo de projeto igual ao do Premiere. **Criar estrutura** monta a pasta do vídeo (1. Projeto, 2. Brutas, 3. Assets com SFX, Trilha, Prints e Capturas de tela, 4. Preview, 5. Finalizados e 6. Thumb) sem mexer no que já existe. Em **Onde salvar** você escolhe a pasta dos vídeos: o BKP cria dentro dela a pasta do vídeo com o nome do projeto (ou outro nome, digitado na seção Mídias) e as pastas padrão; se a pasta escolhida já tem a estrutura, ele usa ela direto. **Analisar** lista as mídias do projeto aberto por categoria (Locução, Câmera, Trilha, SFX, Print, Captura de tela, Não classificado), com a troca de categoria em cada item e os offline à parte. **Fazer BKP** exporta antes um `_antes_do_bkp` em 1. Projeto › Backup, copia cada arquivo (nunca move) para a pasta da categoria conferindo o tamanho, reaponta o clipe no DaVinci, organiza os bins (Projeto/Locução, Brutas, Assets/…, Timelines), apaga só os bins antigos que ficaram vazios e exporta o `.drp` do projeto em 1. Projeto. As locuções vão para 1. Projeto › <projeto> › Capture › <timeline>, a mesma pasta que o DaVinci cria ao gravar. A cada BKP o `.drp` do projeto é substituído, e o de antes vai para 1. Projeto › Backup com a data dele. Arquivo igual já no destino é reaproveitado; com o mesmo nome e outro tamanho, vira “nome (2)”. Rodar de novo não duplica arquivos nem bins. Precisa do Resolve Studio com Script externo: Local; a pasta onde o DaVinci grava as locuções novas continua sendo escolhida no próprio DaVinci.
 
