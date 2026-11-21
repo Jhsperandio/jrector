@@ -70,6 +70,12 @@ def is_structure(folder):
     return bool(folder) and all(os.path.isdir(os.path.join(folder, d)) for d in (PROJECT, RAW))
 
 
+def video_dir(base, name):
+    """Pasta do vídeo: <base>\\<name>, onde o BKP cria a estrutura. Se <base> já é a pasta de um vídeo (tem a
+    estrutura), é ela mesma."""
+    return base if is_structure(base) else os.path.join(base, (name or "").strip())
+
+
 # ---------- categoria ----------
 def _seconds(duration):
     """"00:00:05:12" (HH:MM:SS:FF, ou ;FF no drop-frame) -> segundos inteiros; None se não der para ler"""
@@ -226,6 +232,9 @@ def plan(clips, video_dir, overrides=None, project=""):
 def _safe(name):
     """nome de projeto que serve de nome de arquivo/pasta"""
     return re.sub(r'[<>:"/\\|?*]', "_", (name or "").strip()).rstrip(". ") or "Projeto"
+
+
+folder_name = _safe   # nome sugerido para a pasta do vídeo: o do projeto, sem os caracteres proibidos
 
 
 def _stamp(t=None):
