@@ -795,5 +795,15 @@
 "o DaVinci não salvou o projeto": "DaVinci no guardó el proyecto",
 "o DaVinci não exportou {0}": "DaVinci no exportó {0}",
 "O .drp de antes não foi para {0} ({1}); o novo ficou como {2}": "El .drp anterior no fue a {0} ({1}); el nuevo quedó como {2}",
-"O .drp novo ficou como {0}: {1}": "El .drp nuevo quedó como {0}: {1}"
+"O .drp novo ficou como {0}: {1}": "El .drp nuevo quedó como {0}: {1}",
+"Onde salvar": "Dónde guardar",
+"Onde salvar os vídeos": "Dónde guardar los videos",
+"Essa pasta já é a pasta de um vídeo: o BKP usa ela direto.": "Esta carpeta ya es la carpeta de un video: el BKP la usa directo.",
+"O BKP cria aqui dentro a pasta do vídeo, com o nome do projeto.": "El BKP crea aquí dentro la carpeta del video, con el nombre del proyecto.",
+"Escolha onde salvar primeiro.": "Elige primero dónde guardar.",
+"Escolha onde salvar e clique em Analisar.": "Elige dónde guardar y haz clic en Analizar.",
+"Nome da pasta": "Nombre de la carpeta",
+"A pasta escolhida já tem a estrutura: o BKP usa ela direto.": "La carpeta elegida ya tiene la estructura: el BKP la usa directo.",
+"Digite o nome da pasta do vídeo.": "Escribe el nombre de la carpeta del video.",
+"Não criei a pasta do vídeo: {0}": "No se creó la carpeta del video: {0}"
 }

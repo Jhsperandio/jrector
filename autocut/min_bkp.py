@@ -12,6 +12,7 @@ from tkinter import filedialog, simpledialog
 from tkinter import font as tkfont
 
 from . import davinci_bkp as bkp, ui_min
+from .min_download import PillEntry
 from .app import ACCENT, BG, FONT, MUTED, TEXT, Tooltip, tr
 from .ui_min import BAD, BLOCK, OK, px
 
@@ -66,7 +67,11 @@ class MinBkp:
         self.parent, self.host = parent, host
         self.root = parent.winfo_toplevel()
         self.u = ui_min.unit(parent)
-        self.folder = host.state.get("bkp_folder") or ""
+        self.folder = host.state.get("bkp_folder") or ""   # onde salvar: o BKP cria <folder>\<nome> aqui dentro
+        self.names = host.state.setdefault("bkp_names", {})  # projeto -> nome da pasta do vídeo escolhido
+        self.name_var = tk.StringVar()
+        self.name_var.trace_add("write", lambda *_: self._name_changed())
+        self.dest_lbl = None
         self.project = ""
         self.items = []          # mídias do projeto (de media_items), com "category" e "offline"
         self.timelines = 0
@@ -105,8 +110,8 @@ class MinBkp:
         self.make_btn = ui_min.PillButton(r, "Criar estrutura", self._create, height=28, size=9)
         self.make_btn.pack(side="right")
 
-        # PASTA DO VÍDEO: escolher, abrir e analisar
-        g = ui_min.Group(body, "Pasta do vídeo").place()
+        # ONDE SALVAR: escolher, abrir e analisar (a pasta do vídeo é criada aqui dentro, com o nome do projeto)
+        g = ui_min.Group(body, "Onde salvar").place()
         r = g.row(pady=6)
         ui_min.SettingIcon(r, "folder", ui_min.TEAL).pack(side="left", padx=(0, px(f, 10)))
         tk.Label(r, text=tr("Pasta"), bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w").pack(side="left")
@@ -211,19 +216,20 @@ class MinBkp:
     def _pick_folder(self):
         if self.busy:
             return
-        d = filedialog.askdirectory(title=tr("Pasta do vídeo"), parent=self.root, initialdir=self.folder or None)
+        d = filedialog.askdirectory(title=tr("Onde salvar os vídeos"), parent=self.root,
+                                    initialdir=self.folder or None)
         if d:
             self._set_folder(d)
-            if not bkp.is_structure(self.folder):
-                self._say("Essa pasta ainda não tem 1. Projeto e 2. Brutas: elas são criadas no BKP.")
+            if bkp.is_structure(self.folder):
+                self._say("Essa pasta já é a pasta de um vídeo: o BKP usa ela direto.")
             else:
-                self._say("")
+                self._say("O BKP cria aqui dentro a pasta do vídeo, com o nome do projeto.")
 
     def _open_folder(self):
         if self.folder and os.path.isdir(self.folder):
             os.startfile(self.folder)
         else:
-            self._say("Escolha a pasta do vídeo primeiro.", BAD)
+            self._say("Escolha onde salvar primeiro.", BAD)
 
     # ---------- análise ----------
     def _ready(self):
@@ -242,7 +248,7 @@ class MinBkp:
         if self.busy:
             return
         if not self.folder:
-            self._say("Escolha a pasta do vídeo primeiro.", BAD)
+            self._say("Escolha onde salvar primeiro.", BAD)
             return
         why = self._ready()
         if why:
@@ -252,15 +258,16 @@ class MinBkp:
         if not after_bkp:
             self._clear_summary()
             self._say("Lendo o Media Pool do DaVinci…")
-        link, folder = _Queued(self.host.cut), self.folder
+        link, folder, names = _Queued(self.host.cut), self.folder, dict(self.names)
 
         def work():
             data, err = link.media_items()
             if err:
                 return {"error": err}
+            vdir = bkp.video_dir(folder, names.get(data["project"]) or bkp.folder_name(data["project"]))
             for it in data["items"]:
                 if it["path"]:
-                    it["category"] = bkp.suggest(it, folder)
+                    it["category"] = bkp.suggest(it, vdir)
                     it["offline"] = not os.path.isfile(it["path"])
             return data
         self._worker(work, lambda res: self._analyzed(res, after_bkp))
@@ -272,6 +279,7 @@ class MinBkp:
                 self._say(res["error"], BAD)
             return
         self.project = res["project"]
+        self.name_var.set(self.names.get(self.project) or bkp.folder_name(self.project))
         self.items = [it for it in res["items"] if it["path"]]
         self.timelines = sum(1 for it in res["items"] if not it["path"] and it["type"].lower() == "timeline")
         self._render()
@@ -285,11 +293,12 @@ class MinBkp:
             w.destroy()
         if not self.items:
             g = ui_min.Group(self.list_box, "Mídias").place()
-            tk.Label(g.row(pady=10), text=tr("Escolha a pasta do vídeo e clique em Analisar."), bg=BLOCK, fg=MUTED,
+            tk.Label(g.row(pady=10), text=tr("Escolha onde salvar e clique em Analisar."), bg=BLOCK, fg=MUTED,
                      font=(FONT, 9), anchor="w").pack(fill="x")
             return
         title = tr("Mídias") + (f" · {self.project}" if self.project else "")
         g = ui_min.Group(self.list_box, title).place()
+        self._name_rows(g)
         online = [it for it in self.items if not it["offline"]]
         for cat in bkp.CATEGORIES:
             group = [it for it in online if it["category"] == cat]
@@ -322,6 +331,38 @@ class MinBkp:
                 Tooltip(lbl, it["path"])
             tk.Label(g.row(pady=4, sep=False), text=tr("Ficam como estão: o arquivo não foi encontrado."), bg=BLOCK,
                      fg=MUTED, font=(FONT, 8), anchor="w").pack(fill="x")
+
+    def _name_rows(self, g):
+        """a pasta do vídeo: o nome (o do projeto, ou outro digitado) e o caminho onde o BKP vai criar"""
+        r = g.row(pady=6)
+        ui_min.SettingIcon(r, "folder", ui_min.TEAL).pack(side="left", padx=(0, px(r, 10)))
+        tk.Label(r, text=tr("Pasta do vídeo"), bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w").pack(side="left")
+        if bkp.is_structure(self.folder):
+            tk.Label(r, text=os.path.basename(self.folder), width=1, bg=BLOCK, fg=MUTED, font=(FONT, 9),
+                     anchor="e").pack(side="left", fill="x", expand=True, padx=(px(r, 10), 0))
+            self.dest_lbl = None
+            hint = "A pasta escolhida já tem a estrutura: o BKP usa ela direto."
+        else:
+            PillEntry(r, self.name_var, "Nome da pasta", height=28, radius=8, size=9).pack(
+                side="left", fill="x", expand=True, padx=(px(r, 10), 0))
+            hint = ""
+        r = g.row(pady=(0), sep=False)
+        r.pack_configure(pady=(0, px(r, 6)))
+        self.dest_lbl = tk.Label(r, text=tr(hint), width=1, bg=BLOCK, fg=MUTED, font=(FONT, 8), anchor="w")
+        self.dest_lbl.pack(fill="x", padx=(px(r, 34), 0))
+        if not hint:
+            self._paint_dest()
+
+    def _paint_dest(self):
+        if self.dest_lbl is None or not self.dest_lbl.winfo_exists() or bkp.is_structure(self.folder):
+            return
+        name = self.name_var.get().strip()
+        self.dest_lbl.config(text=os.path.join(self.folder, name) if name else tr("Digite o nome da pasta do vídeo."))
+
+    def _name_changed(self):
+        if self.project:
+            self.names[self.project] = self.name_var.get().strip()
+        self._paint_dest()
 
     def _item_row(self, g, it):
         r = g.row(pady=3, sep=False)
@@ -363,7 +404,7 @@ class MinBkp:
             self._say(why, BAD)
             return
         chosen = {it["id"]: it["category"] for it in self.items}
-        project, folder = self.project, self.folder
+        project, base, name = self.project, self.folder, self.name_var.get().strip()
         self._enable(False)
         self._clear_summary()
         self.prog.pack(side="bottom", fill="x", pady=(0, px(self.page, 8)), before=self.status)
@@ -379,6 +420,12 @@ class MinBkp:
                 return {"error": err}
             if data["project"] != project:
                 return {"error": f"O projeto aberto no DaVinci mudou para “{data['project']}”: analise de novo."}
+            folder = base
+            if not bkp.is_structure(base):   # cria <onde salvar>\<nome> com as pastas padrão
+                try:
+                    folder, _ = bkp.create_structure(base, name)
+                except (OSError, ValueError) as e:
+                    return {"error": f"Não criei a pasta do vídeo: {e}"}
             p = bkp.plan(data["items"], folder, chosen, project=project)
             return bkp.apply(p, link, progress)
         self._worker(work, self._finished)
