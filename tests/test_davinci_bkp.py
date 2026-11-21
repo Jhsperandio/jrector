@@ -93,6 +93,12 @@ class StructureTest(TempDirTest):
         with open(blocker, "rb") as fh:
             self.assertEqual(fh.read(), b"arquivo")
 
+    def test_video_dir_is_named_folder_or_the_structure_itself(self):
+        self.assertEqual(bkp.video_dir(self.tmp, " New Project 7 "), os.path.join(self.tmp, "New Project 7"))
+        root, _ = bkp.create_structure(self.tmp, "V")
+        self.assertEqual(bkp.video_dir(root, "Outro nome"), root)   # já é a pasta de um vídeo: usa ela
+        self.assertEqual(bkp.folder_name('Meu: projeto?'), "Meu_ projeto_")
+
     def test_bad_name(self):
         with self.assertRaises(ValueError):
             bkp.create_structure(self.tmp, "  ")
