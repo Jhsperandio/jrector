@@ -1,4 +1,4 @@
-"""Jrector: Autocut, Color, SpeedRamp e Downloader numa janela estreita, com navegação só por ícones; o Finder, a
+"""Jrector: Autocut, Color, SpeedRamp, Downloader e Davinci BKP numa janela estreita, com navegação só por ícones; o Finder, a
 Galeria e o CapMarker ficam na engrenagem. Roda em segundo plano nos ícones ocultos.
 
 Cada ferramenta tem duas telas: a mínima (min_*.py, a que aparece nos ícones) e a completa de antes (App, Color,
@@ -23,6 +23,7 @@ from .gallery import Gallery
 from .app import (G, ON_FG, PANEL, TAB_ON, TAB_ON_HOVER, ASSETS, BG, BORDER, CARD, FIELD, FONT, MUTED, TEXT, THEME,
                   THEME_SPEC, App, RoundFrame, TkinterDnD, make_button, round_rect, tr)
 from .downloader import Downloader, ProgressBar
+from .min_bkp import MinBkp
 from .min_color import MinColor
 from .min_cut import MinCut
 from .min_capmarker import MinCapMarker
@@ -35,12 +36,13 @@ from .version import VERSION
 STATE_FILE = os.path.join(paths.DATA_DIR, "jrector.json")
 # barra de cima: só ícones (o nome aparece passando o mouse)
 NAV = (("cut", "cut", "Autocut"), ("color", "color", "Color"), ("ramp", "ramp", "SpeedRamp"),
-       ("download", "download", "Downloader"), ("gallery", "gallery", "Galeria"), ("chapters", "flag", "CapMarker"))
-MINIMAL = ("cut", "color", "ramp", "download", "gallery", "chapters", "settings")   # as telas (coluna estreita)
+       ("download", "download", "Downloader"), ("gallery", "gallery", "Galeria"), ("chapters", "flag", "CapMarker"),
+       ("bkp", "bkp", "Davinci BKP"))
+MINIMAL = ("cut", "color", "ramp", "download", "gallery", "chapters", "bkp", "settings")   # as telas (coluna estreita)
 # as telas completas de antes: ficam escondidas fazendo o trabalho, nunca aparecem
 HIDDEN = ("cut_full", "color_full", "ramp_full", "download_full", "finder_full", "gallery_full", "chapters_full")
 TITLES = {"cut": "Autocut", "color": "Color", "ramp": "SpeedRamp", "download": "Downloader", "gallery": "Galeria",
-          "chapters": "CapMarker", "settings": "Ajustes"}
+          "chapters": "CapMarker", "bkp": "Davinci BKP", "settings": "Ajustes"}
 EDITOR_SHORT = {"premiere": "Pr", "resolve": "Dv", "filmcraft": "Fc"}
 EDITOR_NAME = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
 
@@ -123,6 +125,7 @@ class Jrector:
                         "ramp": MinRamp(self.pages["ramp"], self), "download": MinDownload(self.pages["download"], self),
                         "gallery": MinGallery(self.pages["gallery"], self),
                         "chapters": MinCapMarker(self.pages["chapters"], self),
+                        "bkp": MinBkp(self.pages["bkp"], self),
                         "settings": MinSettings(self.pages["settings"], self)}
         root.update_idletasks()
         self.min_w = max([self.pages[k].winfo_reqwidth() for k in MINIMAL] +
@@ -150,6 +153,7 @@ class Jrector:
             ("Finder", lambda: root.after(0, lambda: self.show_window("effects"))),
             ("Galeria", lambda: root.after(0, lambda: self.show_window("gallery"))),
             ("CapMarker", lambda: root.after(0, lambda: self.show_window("chapters"))),
+            ("Davinci BKP", lambda: root.after(0, lambda: self.show_window("bkp"))),
             ("Buscar efeito  (" + self.effects.hotkey_combo["label"] + ")",
              lambda: root.after(0, self.effects.show_popup)),
             None,
