@@ -121,6 +121,22 @@ def classify(clip_props):
     return UNSORTED
 
 
+def suggest(clip, video_dir=""):
+    """Categoria sugerida de um clipe de media_items. Um arquivo que já está numa pasta da estrutura do vídeo fica com
+    a categoria dela (a locução copiada para 1. Projeto não tem mais "\\Capture\\" no caminho e cairia na regra da
+    duração); os outros vão por classify."""
+    path = clip.get("path") or ""
+    if video_dir and path:
+        best = None
+        for cat, rel in DEST.items():
+            if _inside(path, os.path.join(video_dir, rel)) and (best is None or len(rel) > len(DEST[best])):
+                best = cat
+        if best:
+            return best
+    return classify({"File Path": path, "Type": clip.get("type"), "Resolution": clip.get("resolution"),
+                     "Duration": clip.get("duration")})
+
+
 # ---------- plano ----------
 def _norm(path):
     return os.path.normcase(os.path.abspath(path))
@@ -178,9 +194,7 @@ def plan(clips, video_dir, overrides=None, project=""):
             if (clip.get("type") or "").lower() == "timeline":
                 timelines.append(clip)
             continue   # títulos, geradores, compostos: ficam onde estão
-        cat = overrides.get(clip["id"]) or clip.get("category") or classify(clip.get("props") or {
-            "File Path": path, "Type": clip.get("type"), "Resolution": clip.get("resolution"),
-            "Duration": clip.get("duration")})
+        cat = overrides.get(clip["id"]) or clip.get("category") or suggest(clip, video_dir)
         entry = {"clip": clip, "category": cat, "src": path, "dest": "", "size": None}
         entries.append(entry)
         if cat not in DEST:

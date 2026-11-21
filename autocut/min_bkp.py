@@ -252,7 +252,7 @@ class MinBkp:
         if not after_bkp:
             self._clear_summary()
             self._say("Lendo o Media Pool do DaVinci…")
-        link = _Queued(self.host.cut)
+        link, folder = _Queued(self.host.cut), self.folder
 
         def work():
             data, err = link.media_items()
@@ -260,8 +260,7 @@ class MinBkp:
                 return {"error": err}
             for it in data["items"]:
                 if it["path"]:
-                    it["category"] = bkp.classify({"File Path": it["path"], "Type": it["type"],
-                                                   "Resolution": it["resolution"], "Duration": it["duration"]})
+                    it["category"] = bkp.suggest(it, folder)
                     it["offline"] = not os.path.isfile(it["path"])
             return data
         self._worker(work, lambda res: self._analyzed(res, after_bkp))

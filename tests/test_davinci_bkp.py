@@ -138,6 +138,13 @@ class PlanTest(TempDirTest):
         self.assertEqual([e["action"] for e in p["entries"]], [bkp.OFFLINE, bkp.SKIP, bkp.IN_PLACE])
         self.assertEqual([t["id"] for t in p["timelines"]], ["4"])
 
+    def test_file_inside_structure_keeps_its_folder_category(self):
+        voice = self.write(os.path.join("V", "1. Projeto", "Audio 1.wav"), b"v")   # já copiada: sem \Capture\
+        song = self.write(os.path.join("V", "3. Assets", "Trilha", "curta.mp3"), b"m")
+        p = bkp.plan([clip("1", voice, duration="00:00:05:00"), clip("2", song, duration="00:00:03:00")], self.video)
+        self.assertEqual([(e["category"], e["action"]) for e in p["entries"]],
+                         [(bkp.VOICE, bkp.IN_PLACE), (bkp.MUSIC, bkp.IN_PLACE)])
+
     def test_override_category(self):
         src = self.write(os.path.join("Downloads", "song.mp3"), b"x")
         e = bkp.plan([clip("1", src)], self.video, {"1": bkp.SFX})["entries"][0]
@@ -211,8 +218,10 @@ class ApplyTest(TempDirTest):
         self.assertEqual([f for f in self.listing() if not f.endswith(".drp")], first)
         self.assertEqual((s["copied"], s["reused"], s["errors"]), (0, 2, []))
         moved = [clip("1", link.paths["1"]), clip("2", link.paths["2"], duration="00:00:02:00")]
-        s = bkp.apply(bkp.plan(moved, self.video, project="P"), FakeLink())   # já reapontado
+        link = FakeLink()
+        s = bkp.apply(bkp.plan(moved, self.video, project="P"), link)   # já reapontado
         self.assertEqual((s["copied"], s["reused"], s["in_place"]), (0, 0, 2))
+        self.assertEqual(link.bins, {"Assets/Trilha": ["1"], "Assets/SFX": ["2"]})   # cada um fica no bin dele
         self.assertEqual([f for f in self.listing() if not f.endswith(".drp")], first)
 
 
