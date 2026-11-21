@@ -15,6 +15,7 @@ Criado por **Jhsperandio**. Uso pessoal: as versões ficam no repositório priva
 | ∿ **SpeedRamp** | Editor de curvas (estilo Easify) que aplica a curva nos keyframes do clipe selecionado. |
 | ▦ **Galeria** | Biblioteca de presets (SFX, MOGRTs, vídeos, zooms, transições e camadas de ajuste) ligada à pasta **"Jrector Galeria"** do projeto. |
 | ◐ **Color** | Copia a cor de um clipe do DaVinci para o Premiere: a cor vira um LUT renderizado pelo próprio DaVinci, fiel ao que ele mostra (na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere), a prévia mostra o clipe do DaVinci com a cor e, embaixo, o clipe selecionado no Premiere como vai ficar; o clipe do Premiere ganha um Lumetri. Falta só escolher o LUT em Lumetri > Criativo > Aparência > Procurar… (o caminho já fica copiado). |
+| ⛁ **Davinci BKP** | Organiza um vídeo do DaVinci como um projeto do Premiere: copia as mídias do projeto aberto (cartão da câmera, Desktop, Downloads, Epidemic Sound, prints) para a pasta padrão do vídeo (1. Projeto, 2. Brutas, 3. Assets, 4. Preview, 5. Finalizados, 6. Thumb), reaponta os clipes para as cópias, organiza os bins do Media Pool e exporta um `.drp` com tudo vinculado. Nunca move nem apaga os originais. Precisa do Resolve Studio com *Script externo: Local*. |
 
 ## Configurações
 
