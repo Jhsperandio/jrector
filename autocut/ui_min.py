@@ -42,7 +42,7 @@ GLYPH = {
     "strong": "", "folder": "", "refresh": "", "gallery": "", "flag": "",
     "timer": "", "list": "", "check": "", "tune": "", "open": "",
     "language": "", "swap": "", "wand": "", "sparkle": "", "minus": "",
-    "fullscreen": "",
+    "fullscreen": "", "save": "", "bkp": "",
 }
 _family = None
 
