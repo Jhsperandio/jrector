@@ -793,5 +793,7 @@
 "não moveu {0} clipe(s) para {1}": "no se movieron {0} clip(s) a {1}",
 "não apagou {0} bin(s) antigo(s) vazio(s)": "no se borraron {0} bin(s) viejo(s) vacío(s)",
 "o DaVinci não salvou o projeto": "DaVinci no guardó el proyecto",
-"o DaVinci não exportou {0}": "DaVinci no exportó {0}"
+"o DaVinci não exportou {0}": "DaVinci no exportó {0}",
+"O .drp de antes não foi para {0} ({1}); o novo ficou como {2}": "El .drp anterior no fue a {0} ({1}); el nuevo quedó como {2}",
+"O .drp novo ficou como {0}: {1}": "El .drp nuevo quedó como {0}: {1}"
 }
