@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Corrigido
+- **Finder: Ctrl+Espaço não abria a busca desde a 3.16.** A parte que escuta o atalho avisava a janela antes de ela terminar de abrir; o aviso dava erro e derrubava essa parte, e o Windows soltava o atalho. Agora os avisos esperam numa fila que a janela lê, e um erro neles não derruba mais o atalho. O mesmo vale para as teclas de presets.
+
 ## [3.19.0] - 2026-11-21
 
 ### Adicionado
