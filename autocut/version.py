@@ -1,2 +1,2 @@
 """Versão do Jrector (a mesma do instalador)."""
-VERSION = "3.19.0"
+VERSION = "3.19.1"

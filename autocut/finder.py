@@ -2,6 +2,7 @@
 import ctypes
 import json
 import os
+import queue
 import sys
 import threading
 import time
@@ -148,15 +149,23 @@ class Hotkey(threading.Thread):
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
             if msg.message == WM_HOTKEY:
-                self.callback()
+                self._safe(self.callback)
             elif msg.message == WM_APP:
                 user32.UnregisterHotKey(None, 1)
                 if msg.wParam != 1:   # 1 = pausa (a captura de um atalho recebe a tecla); 0 = registra de novo
                     self._register()
 
+    @staticmethod
+    def _safe(fn, *args):
+        """um erro do aviso não pode matar a thread: com ela morre o atalho (o Windows solta a combinação)"""
+        try:
+            fn(*args)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _register(self):
         ok = bool(user32.RegisterHotKey(None, 1, self.combo["mods"] | MOD_NOREPEAT, self.combo["vk"]))
-        self.on_status(ok)
+        self._safe(self.on_status, ok)
         if not ok and not self.paused:
             # a combinação pode estar presa só por um instante (a cópia anterior do Jrector ainda fechando, depois de
             # uma atualização): tenta de novo, em vez de ficar sem atalho até reabrir
@@ -255,10 +264,14 @@ class Finder:
         self.startup = tk.BooleanVar(value=os.path.exists(STARTUP_LNK))
         self._build_main()
         self._build_popup()
-        self.hotkey = Hotkey(self.hotkey_combo, lambda: root.after(0, self.show_popup),
-                             lambda ok: root.after(0, lambda: self._hotkey_status(ok)))
+        # as threads do atalho e das teclas só põem o aviso numa fila; quem mexe na interface é a própria interface
+        # (o Tk recusa root.after de outra thread antes da janela abrir, e o erro matava a thread do atalho)
+        self._events = queue.Queue()
+        root.after(30, self._pump)
+        self.hotkey = Hotkey(self.hotkey_combo, lambda: self._events.put((self.show_popup, ())),
+                             lambda ok: self._events.put((self._hotkey_status, (ok,))))
         self.hotkey.start()
-        self.keyhook = keybinds.KeyHook(lambda b: root.after(0, lambda: self.fire_binding(b)))
+        self.keyhook = keybinds.KeyHook(lambda b: self._events.put((self.fire_binding, (b,))))
         self.keyhook.start()
         self._sync_bindings()
         threading.Thread(target=lambda: setattr(self, "premiere_keys", keybinds.premiere_shortcuts()),
@@ -638,6 +651,20 @@ class Finder:
                 finally:
                     self._loading_presets = False
             threading.Thread(target=work, daemon=True).start()
+
+    def _pump(self):
+        """leva para a interface os avisos das threads do atalho e das teclas (a cada 30 ms)"""
+        try:
+            while True:
+                fn, args = self._events.get_nowait()
+                try:
+                    fn(*args)
+                except Exception:  # noqa: BLE001
+                    import traceback
+                    traceback.print_exc()
+        except queue.Empty:
+            pass
+        self.root.after(30, self._pump)
 
     def _tick(self):
         self.root.after(1500, self._tick)
