@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.20.0] - 2026-11-26
+
 ### Mudado
 - **Color: o DaVinci não é mais interrompido sozinho.** Ao abrir o DaVinci com o Jrector aberto, ou ao escolher um clipe na tela Color, o Jrector só lista os clipes: não troca a página nem a timeline do DaVinci e não importa as imagens de cores. A cor só é lida no DaVinci quando você clica em **Atualizar cor** ou **Copiar cor**; até lá, a prévia mostra o aviso.
 
