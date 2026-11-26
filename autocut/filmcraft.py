@@ -15,8 +15,6 @@ TICKS = 254016000000
 TIMEOUT = 60.0
 DISCOVERY = "control.json"
 # cor de marcador do Premiere (índice 0-7) -> etiqueta do FilmCraft
-MARKER_COLORS = {0: "green", 1: "rose", 2: "purple", 3: "mango", 4: "yellow", 5: "lavender", 6: "blue", 7: "caribbean"}
-MARKER_TAG = "[CapMarker]"
 BACKUP_PREFIX = "Autocut backup - "
 
 
@@ -245,32 +243,6 @@ class FilmCraftLink:
             result = self.run("file.import", timeout=120, **params) or {}
             count = len(result.get("items") or []) if isinstance(result, dict) else 0
             return {"ok": True, "bin": bin_name, "count": count or len(paths)}
-        except FilmCraftError as e:
-            return {"ok": False, "error": str(e)}
-
-    # ---------- CapMarker ----------
-    def set_markers(self, markers, seq_id=None):
-        """Marcadores com duração na sequência ativa; os do CapMarker de antes (comentário com a marca) saem."""
-        try:
-            seq = self._check_sequence(seq_id)
-            fps = self._fps(seq)
-            playhead = seq.get("playhead") or 0
-            removed = 0
-            for m in seq.get("markers") or []:
-                if str(m.get("comment", "")).startswith(MARKER_TAG):
-                    self.run("playhead.set", time=m.get("start", 0))
-                    self.run("markers.clearCurrent", target="program")
-                    removed += 1
-            added = 0
-            for m in markers:
-                start = round(m["start"] * fps) / fps
-                frames = max(1, int(round((m["end"] - start) * fps)))
-                comment = f"{MARKER_TAG} {m.get('comment', '')}".strip()
-                self.run("markers.add", target="program", time=ticks(start), name=m["name"], comment=comment,
-                         color=MARKER_COLORS.get(m.get("color", 0), "green"), durationFrames=frames)
-                added += 1
-            self.run("playhead.set", time=playhead)
-            return {"ok": True, "sequence": seq.get("name", ""), "added": added, "removed": removed}
         except FilmCraftError as e:
             return {"ok": False, "error": str(e)}
 

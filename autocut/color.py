@@ -197,7 +197,9 @@ class Color:
         self._render_row("pr", pc, lut)
 
     def preview(self, fresh=False):
-        """prévia do clipe escolhido. fresh: exporta o LUT de novo (a cor mudou no DaVinci)."""
+        """prévia do clipe escolhido. Sem LUT pronto, só lê a cor no DaVinci com fresh=True (o Atualizar cor): ler a
+        cor troca a página e a timeline do DaVinci e importa imagens de cores, e isso não pode acontecer sozinho (ao
+        abrir o DaVinci ou ao escolher um clipe), no meio do que a pessoa está fazendo lá."""
         clip, cut = self._selected(), self._resolve()
         if not clip or not cut:
             return
@@ -206,6 +208,12 @@ class Color:
         if lut and os.path.exists(lut) and not fresh:
             self._render_davinci(clip, lut)
             self._render_premiere(lut, force=True)
+            return
+        if not fresh:
+            self._names["dv"] = clip.get("name") or ""
+            self._set_row("dv", "Clique em Atualizar cor para ler a cor deste clipe no DaVinci "
+                                "(ou em Copiar cor, que lê e aplica de uma vez).")
+            self._set_row("pr", "")
             return
         if clip["id"] in self._exporting:
             return
