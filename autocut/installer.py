@@ -31,7 +31,6 @@ EXE = "Jrector.exe"
 FUNCTIONS = [("Autocut", "corte automático de silêncios, repetições e falhas, direto na timeline"),
              ("Downloader", "baixa vídeos do YouTube direto para a pasta do projeto no Premiere ou no DaVinci"),
              ("Finder", "busca e aplica efeitos, transições, presets e grades por atalho de teclado"),
-             ("CapMarker", "marca os capítulos da timeline, sozinho ou batendo com a copy"),
              ("SpeedRamp", "curvas de animação (estilo Easify) aplicadas nos keyframes"),
              ("Galeria", "presets em pastas do computador (zoom, transição, SFX, MOGRT) inseridos por atalho")]
 

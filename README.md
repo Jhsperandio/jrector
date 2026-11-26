@@ -11,11 +11,9 @@ Criado por **Jhsperandio**. Uso pessoal: as versões ficam no repositório priva
 | ✂ **Autocut** | Corta silêncios, respirações e repetições direto na sequência aberta (com backup opcional na pasta "Jrector" do projeto). Pode alinhar o corte a um roteiro. |
 | ↓ **Downloader** | Baixa vídeos e áudios (yt-dlp) e já importa no editor. Com **✂ Trecho**, você assiste ao vídeo direto do YouTube, marca início e fim e baixa só esse pedaço. |
 | ✦ **Finder** | Procura e aplica efeitos, transições e presets por atalho de teclado (F3), inclusive presets da Galeria. |
-| ⚑ **CapMarker** | Marca os capítulos do vídeo na timeline, com uma cor por capítulo, opcionalmente alinhados ao roteiro. |
 | ∿ **SpeedRamp** | Editor de curvas (estilo Easify) que aplica a curva nos keyframes do clipe selecionado. |
 | ▦ **Galeria** | Biblioteca de presets (SFX, MOGRTs, vídeos, zooms, transições e camadas de ajuste) ligada à pasta **"Jrector Galeria"** do projeto. |
 | ◐ **Color** | Copia a cor de um clipe do DaVinci para o Premiere: a cor vira um LUT renderizado pelo próprio DaVinci, fiel ao que ele mostra (na pasta **"LUTs DaVinci"** ao lado do projeto do Premiere), a prévia mostra o clipe do DaVinci com a cor e, embaixo, o clipe selecionado no Premiere como vai ficar; o clipe do Premiere ganha um Lumetri. Falta só escolher o LUT em Lumetri > Criativo > Aparência > Procurar… (o caminho já fica copiado). |
-| ⛁ **Davinci BKP** | Organiza um vídeo do DaVinci como um projeto do Premiere: copia as mídias do projeto aberto (cartão da câmera, Desktop, Downloads, Epidemic Sound, prints) para a pasta padrão do vídeo (1. Projeto, 2. Brutas, 3. Assets, 4. Preview, 5. Finalizados, 6. Thumb), reaponta os clipes para as cópias, organiza os bins do Media Pool e exporta um `.drp` com tudo vinculado. Nunca move nem apaga os originais. Precisa do Resolve Studio com *Script externo: Local*. |
 
 ## Configurações
 
@@ -79,7 +77,7 @@ As versões ficam num repositório separado do código de propósito: o token **
 
 | Pasta / arquivo | O que é |
 | --- | --- |
-| `autocut/` | Código (Python + Tkinter). `jrector.py` é a janela com as abas; cada aba tem o seu módulo (`app.py` Autocut, `downloader.py`, `finder.py`, `capmarker.py`, `ramp.py`, `gallery.py`). |
+| `autocut/` | Código (Python + Tkinter). `jrector.py` é a janela com as abas; cada aba tem o seu módulo (`app.py` Autocut, `downloader.py`, `finder.py`, `ramp.py`, `gallery.py`). |
 | `autocut/link.py` | Conversa com o Premiere (extensão *Jrector Link*, porta local) e com o DaVinci (API de scripts). |
 | `autocut/filmcraft.py` | Conversa com o FilmCraft pelo canal de controle (porta e credencial do `control.json` na pasta de dados do FilmCraft). |
 | `autocut/paths.py` | Pasta de dados (configurações, modelos do Whisper, cache) e a mudança dela de lugar. |

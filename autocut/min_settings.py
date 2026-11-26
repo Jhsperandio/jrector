@@ -2,7 +2,7 @@
 
 Quem faz o trabalho é o Finder de antes (host.effects), montado escondido: aqui só se chama os métodos dele. Para a
 tela acompanhar, _end_capture e _refresh_bindings dele também avisam esta tela. Idioma/tema, pasta de dados,
-atualizações, Galeria, CapMarker e o Autocut completo ficam no menu do ícone perto do relógio (e no botão direito no
+atualizações e o Autocut completo ficam no menu do ícone perto do relógio (e no botão direito no
 nome "Jrector").
 """
 import tkinter as tk
@@ -21,7 +21,7 @@ KIND_COLOR = {"preset": ui_min.ORANGE, "fcpreset": ui_min.ORANGE, "lib": ui_min.
               "audio": ui_min.PINK, "fcafx": ui_min.PINK}
 GRAY_ICON = "#8e8e93"
 TAB_COLOR = {"cut": ui_min.RED, "color": ui_min.PURPLE, "ramp": ui_min.INDIGO, "download": ui_min.GREEN,
-             "gallery": ui_min.ORANGE, "chapters": ui_min.TEAL}
+             "gallery": ui_min.ORANGE}
 WARN = (CUT_FG, MAX_LINE)   # cores dos avisos do Finder de antes (o resto, "Pronto…", não aparece aqui)
 
 

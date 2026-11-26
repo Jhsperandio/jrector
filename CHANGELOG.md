@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Removido
+- **Davinci BKP e CapMarker.** As duas telas saíram do Jrector: não aparecem mais na barra de cima, nos Ajustes nem no menu do ícone perto do relógio, e o código delas foi apagado. As pastas e os marcadores que elas já criaram nos seus projetos continuam como estão.
+
 ## [3.19.1] - 2026-11-25
 
 ### Corrigido
