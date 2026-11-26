@@ -4,6 +4,9 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Mudado
+- **Color: o DaVinci não é mais interrompido sozinho.** Ao abrir o DaVinci com o Jrector aberto, ou ao escolher um clipe na tela Color, o Jrector só lista os clipes: não troca a página nem a timeline do DaVinci e não importa as imagens de cores. A cor só é lida no DaVinci quando você clica em **Atualizar cor** ou **Copiar cor**; até lá, a prévia mostra o aviso.
+
 ### Removido
 - **Davinci BKP e CapMarker.** As duas telas saíram do Jrector: não aparecem mais na barra de cima, nos Ajustes nem no menu do ícone perto do relógio, e o código delas foi apagado. As pastas e os marcadores que elas já criaram nos seus projetos continuam como estão.
 
