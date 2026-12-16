@@ -179,7 +179,7 @@ class MinDownload:
         self.prog = tk.Frame(outer, bg=BG)
         self.bar = ui_min.Progress(self.prog, height=4)
         self.bar.pack(fill="x")
-        self.prog_text = tk.Label(self.prog, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.prog_text = tk.Label(self.prog, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left")
         self.prog_text.pack(fill="x", pady=(px(parent, 4), 0))
         self._prog_shown = False
         self.scroll = ui_min.ScrollArea(outer)
@@ -237,6 +237,17 @@ class MinDownload:
         self.folder_lbl.bind("<ButtonRelease-1>", lambda e: self._pick_folder())
         self.folder_lbl.bind("<Configure>", lambda e: self._paint_folder())
         self._folder_tip = ui_min.Tooltip(self.folder_lbl, "")
+        # login do YouTube: de qual navegador o yt-dlp lê o login (quando o YouTube pede "não é um robô")
+        r = g.row(pady=6)
+        ui_min.SettingIcon(r, "person", ui_min.RED).pack(side="left", padx=(0, px(parent, 10)))
+        tk.Label(r, text=tr("Login do YouTube"), bg=BLOCK, fg=TEXT, font=(FONT, 10), anchor="w").pack(side="left")
+        self.login_lbl = tk.Label(r, text="", bg=BLOCK, fg=MUTED, font=(FONT, 10), anchor="e", cursor="hand2")
+        self.login_lbl.pack(side="right")
+        self.login_lbl.bind("<ButtonRelease-1>", lambda e: self._pick_login())
+        r.bind("<ButtonRelease-1>", lambda e: self._pick_login())
+        ui_min.Tooltip(self.login_lbl, tr("Quando o YouTube pede para confirmar que não é um robô, o Jrector usa o "
+                                          "login do navegador escolhido. Só lê o login desse navegador, no seu PC."))
+        self._paint_login()
         self.trim_var = tk.BooleanVar(value=False)
         self.trim_row = g.switch_row("Trecho", self.trim_var, command=self._trim_switched, icon="cut",
                                      icon_bg=ui_min.ORANGE)
@@ -273,6 +284,32 @@ class MinDownload:
 
         self._show_empty()
         self._refresh_button()
+
+    # ---------- login do YouTube ----------
+    def _paint_login(self):
+        name = dict(ytdl.BROWSERS).get(ytdl.cookies_browser, ytdl.cookies_browser)
+        self.login_lbl.config(text=tr(name) + "  ›", fg=TEXT if ytdl.cookies_browser else MUTED)
+
+    def _pick_login(self):
+        menu = tk.Menu(self.root, tearoff=0, bg=BLOCK, fg=TEXT, activebackground=ui_min.ACCENT,
+                       activeforeground="#ffffff", bd=0, font=(FONT, 10))
+        for key, name in ytdl.BROWSERS:
+            menu.add_radiobutton(label=tr(name), value=key, variable=tk.StringVar(value=ytdl.cookies_browser),
+                                 command=lambda k=key: self._set_login(k))
+        x, y = self.login_lbl.winfo_rootx(), self.login_lbl.winfo_rooty() + self.login_lbl.winfo_height()
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def _set_login(self, key):
+        ytdl.cookies_browser = key
+        self.host.download.cfg["cookies_browser"] = key
+        downloader.save_config(self.host.download.cfg)
+        self._paint_login()
+        self.info = self._loading_url = None   # lê o vídeo de novo, agora com o login
+        if self.url.get().strip():
+            self._fetch_now()
 
     # ---------- link ----------
     def paste(self):
@@ -317,7 +354,7 @@ class MinDownload:
                 data = {"url": url, "title": info.get("title") or url, "duration": float(info.get("duration") or 0),
                         "height": best_height(info, h264), "thumbnail": info.get("thumbnail") or ""}
             except Exception as e:  # noqa: BLE001 - erro mostrado no cartão
-                msg = str(e).replace("ERROR: ", "")
+                msg = ytdl.friendly_error(e)
                 self.root.after(0, lambda: self._failed(token, msg))
                 return
             self.root.after(0, lambda: self._loaded(token, data))
@@ -633,12 +670,12 @@ class MinDownload:
             self.root.after_idle(lambda: self.prog_text.config(text=self._fit_line(self._prog_full)))
 
     def _fit_line(self, text):
-        """uma linha só: corta com … se não couber (o Label tem uns px de borda)"""
+        """até 3 linhas (um erro com o que fazer não cabe numa só); corta com … se ainda sobrar texto"""
         w = self.prog.winfo_width() if self._prog_shown else 0
         if w < 20:
             w = px(self.page, 300)
         f = self.fonts["small"]
-        return text if f.measure(text) <= w - 6 else ellipsize(text, f, w - 6, lines=1)
+        return text if f.measure(text) <= w - 6 else ellipsize(text, f, w - 6, lines=3)
 
     def _hide_progress(self):
         if self._prog_shown:
