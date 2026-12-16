@@ -182,6 +182,7 @@ class Downloader:
         self.url_var = tk.StringVar()
         self.status = TStringVar(value="Cole um link do YouTube para começar.")
         self.link_pref = self.cfg.get("link_pref", "premiere")
+        ytdl.cookies_browser = self.cfg.get("cookies_browser", "") or ""
 
         self._build()
         self._start_link()
@@ -353,7 +354,7 @@ class Downloader:
             try:
                 meta = ytdl.preview_streams(url)
             except Exception as e:  # noqa: BLE001 - erro mostrado no painel
-                msg = str(e).replace("ERROR: ", "")
+                msg = ytdl.friendly_error(e)
                 self.root.after(0, lambda: self._trim_failed(token, msg))
                 return
             self.root.after(0, lambda: self._trim_loaded(token, meta))
@@ -1028,8 +1029,8 @@ class Downloader:
                 self.ui(item, message="Cancelado", progress=0)
             except Exception as e:  # noqa: BLE001 - erro mostrado no cartão
                 item.state = "error"
-                msg = str(e).replace("ERROR: ", "")
-                self.ui(item, message=f"Erro: {msg[:160]}", msg_color=CUT_FG, progress=1, color=CUT_FG)
+                msg = ytdl.friendly_error(e)
+                self.ui(item, message=f"Erro: {msg[:240]}", msg_color=CUT_FG, progress=1, color=CUT_FG)
 
     def _process(self, item):
         ffmpeg = engine.find_tool("ffmpeg")
@@ -1250,7 +1251,8 @@ class Downloader:
         self.premiere.stop()
         self.cfg.update({"quality": self.quality.get(), "h264": self.h264.get(), "playlist": self.playlist.get(),
                          "folder": self.folder.get(), "sync": self.sync.get(), "bin": self.bin_name.get(), "auto_send": self.auto_send.get(),
-                         "link_pref": self.link_pref, "tab": self.current_tab})
+                         "link_pref": self.link_pref, "tab": self.current_tab,
+                         "cookies_browser": ytdl.cookies_browser})
         save_config(self.cfg)
 
 

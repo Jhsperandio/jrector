@@ -19,6 +19,37 @@ QUALITIES = [
 ]
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
 
+# login do YouTube: o navegador de onde o yt-dlp lê os cookies (o YouTube às vezes pede "confirme que não é um robô"
+# e só libera o vídeo para quem está logado). "" = desligado. O Downloader escolhe e guarda em downloader.json
+BROWSERS = [("", "Desligado"), ("firefox", "Firefox"), ("chrome", "Chrome"), ("edge", "Edge"), ("brave", "Brave"),
+            ("opera", "Opera")]
+cookies_browser = ""
+
+
+def _common(opts):
+    """o que vale para todo pedido ao YouTube: o JavaScript (desafios do player) e o login do navegador, se ligado"""
+    opts["js_runtimes"] = _js_runtimes()
+    if cookies_browser:
+        opts["cookiesfrombrowser"] = (cookies_browser,)
+    return opts
+
+
+def friendly_error(e):
+    """a mensagem do yt-dlp em português e com o que fazer, para os erros que dá para resolver na tela"""
+    msg = str(e).replace("ERROR: ", "").strip()
+    low = msg.lower()
+    name = dict(BROWSERS).get(cookies_browser, cookies_browser)
+    if "not a bot" in low or "sign in to confirm" in low:
+        if cookies_browser:
+            return (f"O YouTube pediu login e não aceitou o do {name}. Abra o YouTube no {name}, confirme que está "
+                    "logado e tente de novo (ou escolha outro navegador em Login do YouTube).")
+        return ("O YouTube pediu login para baixar. Em Download › Login do YouTube, escolha o navegador em que você "
+                "está logado no YouTube e tente de novo.")
+    if cookies_browser and ("cookie" in low or "decrypt" in low or "could not copy" in low):
+        return (f"Não consegui ler o login do {name}. Feche o {name} por completo e tente de novo, ou escolha "
+                "outro navegador em Login do YouTube (o Firefox costuma funcionar melhor).")
+    return msg
+
 
 class Cancelled(Exception):
     pass
@@ -107,8 +138,8 @@ def fetch_info(url, playlist=False):
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _QuietLogger(),
             "skip_download": True, "noplaylist": not playlist,
-            "extract_flat": "in_playlist", "js_runtimes": _js_runtimes()}
-    with yt_dlp.YoutubeDL(opts) as y:
+            "extract_flat": "in_playlist"}
+    with yt_dlp.YoutubeDL(_common(opts)) as y:
         return y.extract_info(url, download=False)
 
 
@@ -129,8 +160,8 @@ def resolve(url, fmt):
     """(info, streams): os links diretos do formato escolhido, sem baixar. streams: [{url, args, video, audio}]"""
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _QuietLogger(), "noplaylist": True,
-            "format": fmt, "js_runtimes": _js_runtimes()}
-    with yt_dlp.YoutubeDL(opts) as y:
+            "format": fmt}
+    with yt_dlp.YoutubeDL(_common(opts)) as y:
         info = y.extract_info(url, download=False)
     formats = info.get("requested_formats") or [info]
     # o YouTube só libera o link alguns segundos depois de gerado (antes disso responde 403); o yt-dlp espera também
@@ -257,9 +288,9 @@ def download(url, folder, quality, ffmpeg, prefer_h264=True, progress=None, canc
         "windowsfilenames": True,
         "ffmpeg_location": os.path.dirname(ffmpeg),
         "progress_hooks": [hook], "postprocessor_hooks": [post_hook],
-        "js_runtimes": _js_runtimes(),
         "concurrent_fragment_downloads": 4,
     }
+    _common(opts)
     if quality == "audio":
         opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
     else:

@@ -772,5 +772,8 @@
 "o DaVinci não exportou {0}": "DaVinci didn't export {0}",
 "O .drp de antes não foi para {0} ({1}); o novo ficou como {2}": "The previous .drp did not go to {0} ({1}); the new one was kept as {2}",
 "O .drp novo ficou como {0}: {1}": "The new .drp was kept as {0}: {1}",
-"Não criei a pasta do vídeo: {0}": "Video folder not created: {0}"
+"Não criei a pasta do vídeo: {0}": "Video folder not created: {0}",
+"Login do YouTube": "YouTube sign-in",
+"Desligado": "Off",
+"Quando o YouTube pede para confirmar que não é um robô, o Jrector usa o login do navegador escolhido. Só lê o login desse navegador, no seu PC.": "When YouTube asks you to confirm you're not a robot, Jrector uses the sign-in of the chosen browser. It only reads that browser's sign-in, on your PC."
 }

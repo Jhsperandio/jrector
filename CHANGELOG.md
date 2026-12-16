@@ -4,6 +4,12 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+### Corrigido
+- **Downloader: vídeos do YouTube voltaram a baixar.** O YouTube mudou o player e o yt-dlp do Jrector não resolvia mais o desafio dele (formatos sumiam). Atualizados o yt-dlp (2026.12.12) e o resolvedor de desafios yt-dlp-ejs (0.9.0).
+
+### Adicionado
+- **Downloader: Login do YouTube.** Quando o YouTube pede para confirmar que não é um robô, escolha em Download › Login do YouTube o navegador em que você está logado (Firefox, Chrome, Edge, Brave ou Opera): o Jrector usa esse login para ler e baixar o vídeo. O erro do YouTube agora aparece em português, dizendo o que fazer.
+
 ## [3.20.0] - 2026-11-26
 
 ### Mudado

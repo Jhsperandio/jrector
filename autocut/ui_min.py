@@ -36,7 +36,7 @@ SECONDARY = "#aeaeb2"    # ícone de segmento não escolhido
 ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
 GLYPH = {
     "cut": "", "color": "", "ramp": "", "download": "", "settings": "",
-    "play": "", "pause": "", "repeat": "", "speech": "", "info": "",
+    "play": "", "pause": "", "repeat": "", "speech": "", "info": "", "person": "",
     "movie": "", "export": "", "paste": "", "music": "", "gauge": "",
     "keyboard": "", "plus": "", "close": "", "search": "", "light": "",
     "strong": "", "folder": "", "refresh": "", "gallery": "", "flag": "",
