@@ -179,7 +179,7 @@ class MinDownload:
         self.prog = tk.Frame(outer, bg=BG)
         self.bar = ui_min.Progress(self.prog, height=4)
         self.bar.pack(fill="x")
-        self.prog_text = tk.Label(self.prog, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.prog_text = tk.Label(self.prog, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left")
         self.prog_text.pack(fill="x", pady=(px(parent, 4), 0))
         self._prog_shown = False
         self.scroll = ui_min.ScrollArea(outer)
@@ -670,12 +670,12 @@ class MinDownload:
             self.root.after_idle(lambda: self.prog_text.config(text=self._fit_line(self._prog_full)))
 
     def _fit_line(self, text):
-        """uma linha só: corta com … se não couber (o Label tem uns px de borda)"""
+        """até 3 linhas (um erro com o que fazer não cabe numa só); corta com … se ainda sobrar texto"""
         w = self.prog.winfo_width() if self._prog_shown else 0
         if w < 20:
             w = px(self.page, 300)
         f = self.fonts["small"]
-        return text if f.measure(text) <= w - 6 else ellipsize(text, f, w - 6, lines=1)
+        return text if f.measure(text) <= w - 6 else ellipsize(text, f, w - 6, lines=3)
 
     def _hide_progress(self):
         if self._prog_shown:
