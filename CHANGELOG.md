@@ -4,6 +4,8 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.20.1] - 2026-12-16
+
 ### Corrigido
 - **Downloader: vídeos do YouTube voltaram a baixar.** O YouTube mudou o player e o yt-dlp do Jrector não resolvia mais o desafio dele (formatos sumiam). Atualizados o yt-dlp (2026.12.12) e o resolvedor de desafios yt-dlp-ejs (0.9.0).
 
