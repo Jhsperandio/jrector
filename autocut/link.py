@@ -166,6 +166,7 @@ def _items(tl, kind, track):
 
 
 RESOLVE_INSTALL = r"C:\Program Files\Blackmagic Design\DaVinci Resolve"
+RESOLVE_INSTALL_DIRS = (RESOLVE_INSTALL, r"C:\Program Files (x86)\Blackmagic Design\DaVinci Resolve")
 RESOLVE_MODULES = os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"),
                                r"Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting\Modules")
 PROBE_ENV = "JRECTOR_RESOLVE_PROBE"
@@ -173,12 +174,94 @@ _probe_lock = threading.Lock()
 _probe_result = None   # None: ainda não testou; "": a fusionscript carrega; texto: por que não
 
 
+def resolve_process():
+    """None se o Resolve.exe não está aberto; senão o caminho dele ("" se o Windows não deixou ler)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_wchar * 260)]
+
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        k32.Process32FirstW.argtypes = k32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(Entry)]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        snap = k32.CreateToolhelp32Snapshot(0x2, 0)   # TH32CS_SNAPPROCESS
+        if not snap or snap == ctypes.c_void_p(-1).value:
+            raise OSError("snapshot")
+        try:
+            entry = Entry()
+            entry.dwSize = ctypes.sizeof(Entry)
+            more = k32.Process32FirstW(snap, ctypes.byref(entry))
+            while more:
+                if entry.szExeFile.lower() == "resolve.exe":
+                    handle = k32.OpenProcess(0x1000, False, entry.th32ProcessID)   # QUERY_LIMITED_INFORMATION
+                    if not handle:
+                        return ""
+                    try:
+                        buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                        ok = k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
+                        return buf.value if ok else ""
+                    finally:
+                        k32.CloseHandle(handle)
+                more = k32.Process32NextW(snap, ctypes.byref(entry))
+            return None
+        finally:
+            k32.CloseHandle(snap)
+    except (OSError, AttributeError, ValueError):
+        try:   # plano B: o tasklist, sem o caminho
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True,
+                                 text=True, creationflags=_NO_WINDOW).stdout
+            return "" if "Resolve.exe" in out else None
+        except OSError:
+            return None
+
+
+def find_resolve_install(running_path=""):
+    """Pasta do DaVinci que tem a fusionscript.dll ("" se não achou): a do RESOLVE_SCRIPT_LIB, a do Resolve.exe que
+    está aberto (instalação em outra pasta ou disco) ou as pastas padrão."""
+    candidates = []
+    lib = os.environ.get("RESOLVE_SCRIPT_LIB")
+    if lib:
+        candidates.append(os.path.dirname(lib))
+    if running_path:
+        candidates.append(os.path.dirname(running_path))
+    candidates.extend(RESOLVE_INSTALL_DIRS)
+    for folder in candidates:
+        if folder and os.path.isfile(os.path.join(folder, "fusionscript.dll")):
+            return folder
+    return ""
+
+
+def find_resolve_modules():
+    """Pasta do DaVinciResolveScript.py (o RESOLVE_SCRIPT_API do usuário vale primeiro)."""
+    api = os.environ.get("RESOLVE_SCRIPT_API")
+    for folder in ([os.path.join(api, "Modules")] if api else []) + [RESOLVE_MODULES]:
+        if os.path.isfile(os.path.join(folder, "DaVinciResolveScript.py")):
+            return folder
+    return RESOLVE_MODULES
+
+
 def _load_dvr():
     """Importa a API de scripts do Resolve (carrega a fusionscript.dll neste processo)."""
-    os.environ.setdefault("RESOLVE_SCRIPT_API", os.path.dirname(RESOLVE_MODULES))
-    os.environ.setdefault("RESOLVE_SCRIPT_LIB", os.path.join(RESOLVE_INSTALL, "fusionscript.dll"))
-    if RESOLVE_MODULES not in sys.path:
-        sys.path.append(RESOLVE_MODULES)
+    modules = find_resolve_modules()
+    os.environ.setdefault("RESOLVE_SCRIPT_API", os.path.dirname(modules))
+    if not os.path.isfile(os.environ.get("RESOLVE_SCRIPT_LIB", "")):   # vazio ou apontando para lugar nenhum
+        install = find_resolve_install()
+        if install:
+            os.environ["RESOLVE_SCRIPT_LIB"] = os.path.join(install, "fusionscript.dll")
+    if modules not in sys.path:
+        sys.path.append(modules)
     import DaVinciResolveScript as dvr   # noqa: N813 - nome oficial do módulo
     return dvr
 
@@ -189,7 +272,7 @@ def resolve_probe_main():
     os._exit(0)
 
 
-def resolve_blocked():
+def resolve_blocked(install=""):
     """"" se a fusionscript.dll carrega neste Python; senão, o motivo.
 
     Uma fusionscript incompatível com a versão do Python (ex.: Resolve 20.3 com Python 3.12) derruba o processo
@@ -204,8 +287,11 @@ def resolve_blocked():
             else:
                 cmd = [sys.executable, "-c", "from autocut import link; link.resolve_probe_main()"]
             root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            env = dict(os.environ, **{PROBE_ENV: "1"})
+            if install:   # o teste usa a instalação que está de fato aberta
+                env["RESOLVE_SCRIPT_LIB"] = os.path.join(install, "fusionscript.dll")
             try:
-                code = subprocess.run(cmd, cwd=root, env=dict(os.environ, **{PROBE_ENV: "1"}), capture_output=True,
+                code = subprocess.run(cmd, cwd=root, env=env, capture_output=True,
                                       timeout=60, creationflags=_NO_WINDOW).returncode
             except (OSError, subprocess.TimeoutExpired) as e:
                 code = type(e).__name__
@@ -215,34 +301,66 @@ def resolve_blocked():
     return _probe_result
 
 
+def reset_resolve_probe():
+    """Esquece o resultado do teste da fusionscript (o botão Forçar conexão testa de novo, p.ex. depois de o
+    usuário atualizar o DaVinci)."""
+    global _probe_result
+    with _probe_lock:
+        _probe_result = None
+
+
 class ResolveLink:
     """Fala com o DaVinci Resolve pela API oficial de scripts (fusionscript)."""
 
-    INSTALL = RESOLVE_INSTALL
-    MODULES = RESOLVE_MODULES
-
     def __init__(self):
         self.resolve = None
-        self.error = ""
+        self.error = ""        # por que a última tentativa falhou, em português (vai direto para a barra de status)
+        self.no_project = False   # conectou, mas o DaVinci está no Gerenciador de Projetos (sem projeto aberto)
         self._dvr = None
+        self.running_path = ""   # Resolve.exe aberto (acha a instalação fora da pasta padrão)
         self._media = {}   # id do item do Media Pool -> (caminho, fps): poupa duas chamadas por clipe a cada leitura
         self._media_project = None
 
+    @property
+    def INSTALL(self):
+        return find_resolve_install(self.running_path)
+
     def installed(self):
-        return os.path.isfile(os.path.join(self.INSTALL, "fusionscript.dll"))
+        return bool(find_resolve_install(self.running_path))
+
+    def connected(self):
+        return self.resolve is not None
 
     def blocked(self):
         """Motivo para a integração estar desligada ("" se não está). Só vale depois do primeiro snapshot."""
         return _probe_result or ""
 
+    def reason(self):
+        """A melhor explicação do estado atual para mostrar ao usuário."""
+        if not self.installed():
+            return "Não encontrei o DaVinci Resolve instalado neste PC."
+        return self.blocked() or self.error or ("DaVinci aberto, mas sem acesso aos scripts — ative em Preferências > "
+                                               "Sistema > Geral > Script externo: Local")
+
+    def reset(self):
+        """Larga a conexão e o resultado do teste, para a próxima leitura conectar do zero (Forçar conexão)."""
+        self.resolve, self.error, self.no_project = None, "", False
+        self._media, self._media_project = {}, None
+        if self._dvr is None:
+            reset_resolve_probe()
+
     def _connect(self):
         if self._dvr is None:
-            why = resolve_blocked()
+            why = resolve_blocked(self.INSTALL)
             if why:
                 self.error = why
                 return None
             self._dvr = _load_dvr()
         self.resolve = self._dvr.scriptapp("Resolve")
+        if self.resolve is None:
+            # o DaVinci está de pé mas não atendeu: script externo desligado, ainda abrindo ou versão gratuita
+            self.error = ("O DaVinci não respondeu aos scripts — ative em Preferências > Sistema > Geral > Script "
+                          "externo: Local (pode exigir o DaVinci Studio) e, se acabou de abrir, aguarde.")
         return self.resolve
 
     def snapshot(self):
@@ -250,17 +368,20 @@ class ResolveLink:
             return None
         try:
             if self.resolve is None and not self._connect():
-                self.error = self.blocked() or "sem conexão"
+                self.error = self.error or self.blocked() or "O DaVinci não respondeu aos scripts."
                 return None
             project = self.resolve.GetProjectManager().GetCurrentProject()
             timeline = project.GetCurrentTimeline() if project else None
         except Exception as e:  # noqa: BLE001 - Resolve fechado no meio do caminho
-            self.resolve, self.error = None, str(e)
+            self.resolve, self.error = None, f"A conexão com o DaVinci caiu ({e}). Tentando de novo…"
             return None
+        self.no_project = project is None
         if project is None:
             # Gerenciador de Projetos aberto ou projeto carregando: mantém a conexão (reconectar a cada leitura
             # enquanto o DaVinci abre o projeto é o que o travava)
+            self.error = "DaVinci conectado — abra um projeto (saia do Gerenciador de Projetos)."
             return None
+        self.error = ""
         name = project.GetName()
         if name != self._media_project:
             self._media, self._media_project = {}, name

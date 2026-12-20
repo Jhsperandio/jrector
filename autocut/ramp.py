@@ -413,18 +413,12 @@ class Ramp:
         cut = self.host.cut
         state = cut.link_state   # o mesmo editor do Autocut (⇄ troca quando os dois estão abertos)
         if not state:
-            self.status.set("Abra o Premiere (com a extensão Jrector Link), o DaVinci ou o FilmCraft para aplicar.")
+            self.status.set("Abra o Premiere (com a extensão Jrector Link) ou o DaVinci para aplicar.")
             return
         lut = [round(v, 5) for v in self.lut]
         self.btn_apply.set_enabled(False)
         self.btn_undo.set_enabled(False)
         done = lambda res: self.root.after(0, lambda: self._done(res, restore))
-        if state.get("app") == "filmcraft":
-            # FilmCraft: um keyframe por frame, como no Premiere
-            self.status.set("Desfazendo a curva no FilmCraft…" if restore else "Aplicando a curva no FilmCraft…")
-            threading.Thread(target=lambda: done(cut.filmcraft.ease(None if restore else lut, self.originals, self.baked,
-                                                                    restore)), daemon=True).start()
-            return
         if state.get("app") == "resolve":
             # DaVinci: animações da página Fusion, com alças Bezier de verdade quando a curva é Bezier
             self.status.set("Desfazendo a curva no DaVinci…" if restore else "Aplicando a curva no DaVinci…")

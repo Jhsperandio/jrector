@@ -1,5 +1,5 @@
 """Jrector · colar print: com uma imagem na área de transferência (print do Windows, Win+Shift+S, Ctrl+C numa
-imagem), Ctrl+V no Premiere, no DaVinci ou no FilmCraft põe a imagem na timeline, no cursor, numa trilha livre.
+imagem), Ctrl+V no Premiere ou no DaVinci põe a imagem na timeline, no cursor, numa trilha livre.
 
 O gancho de teclado só engole o Ctrl+V quando o editor está na frente, a área de transferência tem uma imagem e
 essa imagem ainda não foi usada. Cada print é colado uma vez; Ctrl+C/Ctrl+X dentro do editor também "gasta" o print
@@ -106,7 +106,7 @@ class PrintPaste:
         state = getattr(cut, "link_state", None) or {}
         app = state.get("app")
         if not app:
-            return self._toast("Abra o Premiere, o DaVinci ou o FilmCraft com o Jrector conectado para colar o print.",
+            return self._toast("Abra o Premiere ou o DaVinci com o Jrector conectado para colar o print.",
                                False)
         try:
             path, size = self._save_clipboard()
@@ -128,10 +128,6 @@ class PrintPaste:
         if app == "resolve":
             cut._resolve_jobs.put((lambda: cut.resolve.dv_insert_media(path, False, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
                                                                        0.0, CATEGORY), finish))
-            return
-        if app == "filmcraft":
-            threading.Thread(target=lambda: finish(cut.filmcraft.insert_media(path, False, 0.0, 0.0, 0.0, 0.0, 1.0,
-                                                                              0.0, 0.0)), daemon=True).start()
             return
 
         def premiere():

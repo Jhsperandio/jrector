@@ -39,8 +39,8 @@ MINIMAL = ("cut", "color", "ramp", "download", "gallery", "settings")   # as tel
 HIDDEN = ("cut_full", "color_full", "ramp_full", "download_full", "finder_full", "gallery_full")
 TITLES = {"cut": "Autocut", "color": "Color", "ramp": "SpeedRamp", "download": "Downloader", "gallery": "Galeria",
           "settings": "Ajustes"}
-EDITOR_SHORT = {"premiere": "Pr", "resolve": "Dv", "filmcraft": "Fc"}
-EDITOR_NAME = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
+EDITOR_SHORT = {"premiere": "Pr", "resolve": "Dv"}
+EDITOR_NAME = {"premiere": "Premiere", "resolve": "DaVinci"}
 
 user32 = ctypes.windll.user32
 GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
@@ -90,6 +90,13 @@ class Jrector:
         self.lights.pack(side="left")
         self.status = ui_min.StatusPill(inner)
         self.status.pack(side="right")
+        self.status.config(cursor="hand2")
+        self.status.bind("<ButtonRelease-1>", self._pick_editor)   # clicar na cápsula escolhe o editor
+        # botão ao lado do status: força a conexão com o DaVinci na hora (sem esperar a abertura nem o intervalo)
+        self._forcing = False
+        self._force_note = ""   # por que a última tentativa falhou (aparece no balão do status)
+        self.force_btn = ui_min.RoundIcon(inner, "refresh", self.FORCE_TIP, self.force_connect, size=22, glyph_size=9)
+        self.force_btn.pack(side="right", padx=(0, int(6 * u)))
         self.nav = ui_min.NavSegments(inner, self._nav_items(), self.show)
         self.nav.pack(side="left", expand=True)
         tk.Frame(root, bg=BORDER, height=1).pack(fill="x")
@@ -254,15 +261,70 @@ class Jrector:
         if hook:
             hook()
 
+    FORCE_TIP = "Forçar a conexão com o DaVinci Resolve agora (use se ele está aberto e o Jrector não conectou)"
+
     def _status_tick(self):
         """"Pr" verde quando o Autocut vê um editor; vermelho quando não."""
         self.root.after(1500, self._status_tick)
+        self._status_refresh()
+
+    def _status_refresh(self):
         state = getattr(self.cut, "link_state", None)
         if state:
             app = state.get("app", "premiere")
+            self._force_note = ""
             self.status.set(EDITOR_SHORT.get(app, "Pr"), True, tr("Conectado ao ") + EDITOR_NAME.get(app, "Premiere"))
         else:
-            self.status.set("Pr", False, tr("Nenhum editor conectado (abra o Premiere, o DaVinci ou o FilmCraft)"))
+            rs = getattr(self.cut, "_resolve_state", None) or {}
+            why = (rs.get("blocked") if rs.get("error") else "") or self._force_note   # o motivo, quando se sabe
+            strict = getattr(self.cut, "link_strict", False)
+            short = EDITOR_SHORT.get(self.cut.link_pref, "Pr") if strict else "Pr"
+            self.status.set(short, False, tr("Nenhum editor conectado (abra o Premiere ou o DaVinci)")
+                            + (("\n" + tr(why)) if why else "") + "\n" + tr("Clique para escolher o editor."))
+
+    def _pick_editor(self, e=None):
+        """Menu da cápsula: Automático (o que estiver aberto), só Premiere ou só DaVinci."""
+        cut = self.cut
+        mode = cut.link_pref if cut.link_strict else "auto"
+        on = {n for n, _ in getattr(cut, "_editors", [])}
+        menu = tk.Menu(self.root, tearoff=0, bg=CARD, fg=TEXT, activebackground=TAB_ON, activeforeground="white",
+                       bd=0, relief="flat", font=(FONT, 10))
+        var = tk.StringVar(value=mode)
+        for key, name in (("auto", "Automático"), ("premiere", "Premiere"), ("resolve", "DaVinci")):
+            menu.add_radiobutton(label=tr(name) + ("   ●" if key in on else ""), variable=var, value=key,
+                                 command=lambda k=key: self._set_editor(k))
+        menu.tk_popup(self.status.winfo_rootx(), self.status.winfo_rooty() + self.status.winfo_height() + 2)
+
+    def _set_editor(self, key):
+        cut = self.cut
+        if key == "auto":
+            cut.link_strict = False
+        else:
+            cut.link_pref, cut.link_strict = key, True
+        cut._link_files = []
+        cut._link_tick()
+        self._status_refresh()
+
+    def force_connect(self):
+        """Botão ao lado do status: conecta ao DaVinci agora e avisa o resultado."""
+        if self._forcing:
+            return
+        self._forcing = True
+        self.force_btn.set_enabled(False)
+        self.force_btn.set_glyph("refresh", "Conectando ao DaVinci…")
+        self.cut.force_resolve(self._force_done)
+
+    def _force_done(self, res):
+        from .app import ACCENT, CUT_FG
+        self._forcing = False
+        self.force_btn.set_enabled(True)
+        self.force_btn.set_glyph("refresh", self.FORCE_TIP)
+        self._force_note = "" if res.get("ok") else (res.get("detail") or res.get("message") or "")
+        self._status_refresh()
+        try:
+            self.effects.toast(tr(res.get("message") or ""), ACCENT if res.get("ok") else CUT_FG)
+        except Exception:  # noqa: BLE001 - o aviso é só um aviso
+            pass
 
     def show_window(self, tab=None):
         if tab:
