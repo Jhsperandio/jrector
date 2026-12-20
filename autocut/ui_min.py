@@ -726,3 +726,86 @@ def screen(parent):
     outer = tk.Frame(parent, bg=BG)
     outer.pack(fill="both", expand=True, padx=px(parent, 16), pady=(px(parent, 4), px(parent, 12)))
     return outer
+
+
+class PickPopup:
+    """Pop-up de cantos arredondados (como o balão do status) para escolher uma opção: linhas com o nome, uma bolinha
+    verde nas opções "ligadas" e um ✓ na escolhida. Fecha ao clicar fora, com Esc ou ao escolher.
+
+    items: [(chave, texto, ligada)]; on_pick(chave). Abre embaixo de `anchor`, alinhado à direita dele."""
+    KEY = "#010203"   # cor "transparente" da janela: deixa os cantos arredondados de verdade
+    current = None
+
+    def __init__(self, anchor, items, selected, on_pick):
+        if PickPopup.current is not None:   # clicar de novo na cápsula fecha o que está aberto
+            PickPopup.current.close()
+            return
+        PickPopup.current = self
+        self.items, self.selected, self.on_pick = items, selected, on_pick
+        self.hot = None
+        u = self.u = unit(anchor)
+        self.row_h, self.pad, self.w = int(30 * u), int(6 * u), int(176 * u)
+        self.h = self.row_h * len(items) + 2 * self.pad
+        tw = self.tw = tk.Toplevel(anchor)
+        tw.overrideredirect(True)
+        tw.attributes("-topmost", True)
+        tw.configure(bg=self.KEY)
+        tw.attributes("-transparentcolor", self.KEY)
+        self.c = tk.Canvas(tw, width=self.w, height=self.h, bg=self.KEY, highlightthickness=0, cursor="hand2")
+        self.c.pack()
+        x = anchor.winfo_rootx() + anchor.winfo_width() - self.w
+        y = anchor.winfo_rooty() + anchor.winfo_height() + int(4 * u)
+        tw.geometry(f"+{max(0, x)}+{y}")
+        self.c.bind("<Motion>", lambda e: self._hot(self._row(e.y)))
+        self.c.bind("<Leave>", lambda e: self._hot(None))
+        self.c.bind("<ButtonRelease-1>", self._click)
+        tw.bind("<Escape>", lambda e: self.close())
+        tw.bind("<FocusOut>", lambda e: tw.after(80, self._lost_focus))
+        self.draw()
+        tw.update_idletasks()
+        tw.focus_force()
+
+    def _lost_focus(self):
+        if self.tw.winfo_exists() and self.tw.focus_displayof() is None:
+            self.close()
+
+    def _row(self, y):
+        i = int((y - self.pad) // self.row_h)
+        return i if 0 <= i < len(self.items) else None
+
+    def _hot(self, i):
+        if i != self.hot:
+            self.hot = i
+            self.draw()
+
+    def _click(self, e):
+        i = self._row(e.y)
+        if i is not None:
+            key = self.items[i][0]
+            self.close()
+            self.on_pick(key)
+
+    def close(self):
+        PickPopup.current = None
+        try:
+            self.tw.destroy()
+        except tk.TclError:
+            pass
+
+    def draw(self):
+        c, u = self.c, self.u
+        c.delete("all")
+        round_rect(c, 1, 1, self.w - 1, self.h - 1, 14 * u, fill=PANEL, outline=BORDER, width=1)
+        for i, (key, text, on) in enumerate(self.items):
+            y0 = self.pad + i * self.row_h
+            if i == self.hot:
+                round_rect(c, self.pad, y0, self.w - self.pad, y0 + self.row_h, 9 * u, fill=FILL4, outline=FILL4)
+            cy = y0 + self.row_h / 2
+            if on:
+                aa_circle(c, 18 * u, cy, 3.5 * u, GREEN)
+            chosen = key == self.selected
+            c.create_text(30 * u, cy, text=tr(text), anchor="w", fill=ACCENT if chosen else TEXT,
+                          font=(FONT, 10, "bold" if chosen else "normal"))
+            if chosen:
+                c.create_text(self.w - 16 * u, cy, text=GLYPH["check"], fill=ACCENT,
+                              font=(icon_font(c), 10))

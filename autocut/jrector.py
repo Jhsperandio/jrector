@@ -287,13 +287,9 @@ class Jrector:
         cut = self.cut
         mode = cut.link_pref if cut.link_strict else "auto"
         on = {n for n, _ in getattr(cut, "_editors", [])}
-        menu = tk.Menu(self.root, tearoff=0, bg=CARD, fg=TEXT, activebackground=TAB_ON, activeforeground="white",
-                       bd=0, relief="flat", font=(FONT, 10))
-        var = tk.StringVar(value=mode)
-        for key, name in (("auto", "Automático"), ("premiere", "Premiere"), ("resolve", "DaVinci")):
-            menu.add_radiobutton(label=tr(name) + ("   ●" if key in on else ""), variable=var, value=key,
-                                 command=lambda k=key: self._set_editor(k))
-        menu.tk_popup(self.status.winfo_rootx(), self.status.winfo_rooty() + self.status.winfo_height() + 2)
+        items = [("auto", "Automático", False), ("premiere", "Premiere", "premiere" in on),
+                 ("resolve", "DaVinci", "resolve" in on)]
+        ui_min.PickPopup(self.status, items, mode, self._set_editor)
 
     def _set_editor(self, key):
         cut = self.cut
