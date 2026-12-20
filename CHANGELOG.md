@@ -4,6 +4,11 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.21.1] - 2026-12-20
+
+### Mudado
+- **Seletor de editor com visual novo.** O menu da cápsula do status (Automático, Premiere, DaVinci) deixou de ser uma caixa quadrada: agora é um pop-up de cantos arredondados, com ✓ na opção escolhida e uma bolinha verde no editor conectado. Fecha ao clicar fora, com Esc ou clicando de novo na cápsula.
+
 ## [3.21.0] - 2026-12-20
 
 ### Adicionado
