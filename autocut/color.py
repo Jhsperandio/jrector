@@ -144,20 +144,9 @@ class Color:
             self.preview()
         self.tl_label.config(text=tr("CLIPES DO DAVINCI") + (f" · {self.timeline}" if self.timeline else ""))
 
-    def _on_filmcraft(self):
-        """a cor vai para o FilmCraft? (aberto e é o editor do Autocut, ou o Premiere não está conectado)"""
-        cut = self.host.cut
-        if not getattr(cut, "_filmcraft_state", None):
-            return False
-        return (cut.link_state or {}).get("app") == "filmcraft" or not cut.premiere.connected()
-
     def lut_folder(self):
-        """pasta dos LUTs: "LUTs DaVinci" ao lado do projeto do Premiere/FilmCraft (como o Downloader) ou a de
-        Documentos"""
-        if self._on_filmcraft():
-            project = (self.host.cut._filmcraft_state or {}).get("path")
-        else:
-            project = self.host.download.premiere_project_path()
+        """pasta dos LUTs: "LUTs DaVinci" ao lado do projeto do Premiere (como o Downloader) ou a de Documentos"""
+        project = self.host.download.premiere_project_path()
         if project and os.path.isabs(project):
             return os.path.join(os.path.dirname(project), LUT_FOLDER)
         return LUT_DIR
@@ -169,7 +158,7 @@ class Color:
 
     def _premiere_clip(self):
         """o clipe de vídeo selecionado no Premiere (arquivo e quadro do meio do trecho usado), ou None"""
-        snap = self.host.cut._filmcraft_state if self._on_filmcraft() else self.host.cut.premiere.snapshot()
+        snap = self.host.cut.premiere.snapshot()
         for c in (snap or {}).get("clips") or []:
             if c.get("kind") == "video" and c.get("selected") and c.get("path"):
                 return {"name": c.get("name") or os.path.basename(c["path"]), "path": c["path"],
@@ -470,8 +459,7 @@ class Color:
         if not sel or sel[0] >= len(self.clips):
             self.status.set("Escolha na lista o clipe do DaVinci com a cor.")
             return
-        on_fc = premiere and self._on_filmcraft()
-        if premiere and not on_fc and not cut.premiere.connected():
+        if premiere and not cut.premiere.connected():
             self.status.set("Abra o Premiere com a extensão Jrector Link (ou use Só exportar o LUT).")
             return
         clip = self.clips[sel[0]]
@@ -480,7 +468,7 @@ class Color:
             return
         self._busy = True
         self.btn_copy.set_enabled(False)
-        if premiere and not on_fc:   # o OCR que acha o Procurar… já fica aberto enquanto o DaVinci exporta
+        if premiere:   # o OCR que acha o Procurar… já fica aberto enquanto o DaVinci exporta
             threading.Thread(target=lumetri_ui.warm, daemon=True).start()
 
         def exported(res):
@@ -490,10 +478,7 @@ class Color:
                 return self.root.after(0, lambda: self._settle(clip, res, lambda: self._finish(res, None)))
 
             def lumetri():
-                if on_fc:   # o FilmCraft carrega o LUT de entrada direto, sem janela de Procurar…
-                    out = dict(cut.filmcraft.set_input_lut(res["path"]), filmcraft=True)
-                else:
-                    out = cut.premiere.request({"cmd": "call", "fn": "autocutLumetriForLut", "job": {}}, timeout=60)
+                out = cut.premiere.request({"cmd": "call", "fn": "autocutLumetriForLut", "job": {}}, timeout=60)
                 self.root.after(0, lambda: self._finish(res, out))
             self.root.after(0, lambda: self._settle(clip, res, lambda: threading.Thread(target=lumetri,
                                                                                        daemon=True).start()))
@@ -528,13 +513,6 @@ class Color:
         self.copy_path(quiet=True)
         if premiere_res is None:
             self.status.set(f"✓ LUT de “{res['name']}” exportado e com o caminho copiado.")
-        elif premiere_res.get("filmcraft"):
-            if premiere_res.get("ok"):
-                self.status.set(f"✓ Cor de “{res['name']}” aplicada no Lumetri do FilmCraft "
-                                f"({premiere_res.get('clips', 1)} clipe(s)).")
-            else:
-                self.status.set(f"LUT de “{res['name']}” exportado (caminho copiado), mas no FilmCraft: "
-                                + (premiere_res.get("error") or "não deu para aplicar."))
         elif not premiere_res.get("ok"):
             self.status.set(f"LUT de “{res['name']}” exportado (caminho copiado), mas no Premiere: "
                             + (premiere_res.get("error") or "não deu para pôr o Lumetri."))

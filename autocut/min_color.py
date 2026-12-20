@@ -507,7 +507,7 @@ class MinColor:
         else:
             left = color._rows.get("dv") or "Gerando a prévia…"
         cut = self.host.cut
-        if not (color._on_filmcraft() or cut.premiere.connected()):
+        if not cut.premiere.connected():
             right = "Abra o Premiere"
         elif self._pr[0] is None:
             right = "Selecione um clipe no Premiere"
@@ -621,10 +621,9 @@ class MinColor:
         if color._selected() is None:
             return self._say("Escolha um clipe do DaVinci.", BAD)
         if premiere:
-            on_fc = color._on_filmcraft()
-            if not on_fc and not cut.premiere.connected():
+            if not cut.premiere.connected():
                 return self._say("Abra o Premiere com a extensão Jrector Link.", BAD)
-            if not on_fc and color._premiere_clip() is None:
+            if color._premiere_clip() is None:
                 return self._say("Selecione um clipe na timeline do Premiere.", BAD)
         self._armed = True
         self._say("Copiando a cor…" if premiere else "Exportando o LUT…", MUTED)

@@ -4,6 +4,22 @@ Mudanças do Jrector. O formato segue o [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [3.21.0] - 2026-12-20
+
+### Adicionado
+- **Botão “Forçar conexão” ao lado do status.** O ↻ no canto de cima, junto da cápsula verde/vermelha, conecta ao DaVinci na hora: pula a espera de 20 s depois de o DaVinci abrir e o intervalo entre tentativas, esquece a conexão antiga e testa a API de scripts de novo. Um aviso diz o resultado (conectado, DaVinci fechado, sem projeto aberto, scripts desligados…) e o balão da cápsula passa a explicar por que não conectou.
+
+### Adicionado (editor)
+- **Escolher o editor na cápsula do status.** Clique na cápsula (“Pr”/“Dv”) e escolha Automático (o que estiver aberto, como antes), só Premiere ou só DaVinci. Com um editor escolhido, o Autocut, o Downloader e as outras telas ignoram o outro; a escolha fica salva.
+
+### Mudado
+- **Conexão com o DaVinci mais robusta.** O Jrector acha o DaVinci mesmo instalado fora da pasta padrão (usa o caminho do Resolve.exe aberto e respeita `RESOLVE_SCRIPT_LIB`/`RESOLVE_SCRIPT_API`), detecta o processo sem abrir o `tasklist` a cada 2 s, não pisca “desconectado” numa falha passageira (mantém a última leitura por até 3 tentativas) e diferencia “DaVinci no Gerenciador de Projetos” de “scripts desligados”.
+
+- **Instalador bem menor.** O pacote levava o `ffplay.exe` (~230 MB, o Jrector nunca o usa): agora só vão o `ffmpeg.exe` e o `ffprobe.exe` (a instalação perde ~230 MB e o instalador também). O pacote é compactado no nível máximo, e o build deixa de empacotar as bibliotecas de arrastar-e-soltar de Linux/macOS/Windows ARM e o `hf_xet`, que o Jrector não usa.
+
+### Removido
+- **FilmCraft.** O Jrector não conversa mais com o FilmCraft: saíram o módulo `filmcraft.py`, o editor “FilmCraft” do ⇄, os itens dele no Finder (efeitos, transições, presets e looks), a cor no Lumetri dele, o ease do SpeedRamp, a Galeria, o Downloader e o Ctrl+V de prints. Atalhos do Finder que eram do FilmCraft são descartados ao abrir.
+
 ## [3.20.1] - 2026-12-16
 
 ### Corrigido

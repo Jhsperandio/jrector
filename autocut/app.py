@@ -12,7 +12,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
-from . import engine, export, failures, filmcraft, link, paths, player, repeats, settings
+from . import engine, export, failures, link, paths, player, repeats, settings
 from .i18n import TStringVar, tr
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
@@ -142,7 +142,7 @@ MODES = [
 ]
 
 
-EDITOR_NAMES = {"premiere": "Premiere", "resolve": "DaVinci", "filmcraft": "FilmCraft"}
+EDITOR_NAMES = {"premiere": "Premiere", "resolve": "DaVinci"}
 
 
 def _shifted(ranges, done, fps):
@@ -1576,6 +1576,7 @@ class App:
         self.btn_apply.set_enabled(False)
         self.btn_apply.pack(side="right")
         self.link_pref = self.cfg.get("link_pref", "premiere")
+        self.link_strict = bool(self.cfg.get("link_strict", False))   # True: só o editor escolhido na cápsula do status
         self.btn_switch = make_button(bar, "⇄", self._switch_editor, small=True)
         Tooltip(self.btn_switch, "Mais de um editor está aberto: clique para trocar o editor usado.")
         self._switch_shown = False
@@ -1585,13 +1586,12 @@ class App:
         self.link_state = None
         self._link_files = []
         self._resolve_state = None
-        self._filmcraft_state = None
         self._editors = []
         self._link_busy = False
         self._draw_link_dot(False)
 
     def _switch_editor(self):
-        """Passa para o próximo editor aberto (Premiere, DaVinci, FilmCraft)."""
+        """Passa para o próximo editor aberto (Premiere, DaVinci)."""
         if self._editors:
             names = [n for n, _ in self._editors]
             current = names.index(self.link_pref) if self.link_pref in names else 0
@@ -1621,19 +1621,10 @@ class App:
         self._install_premiere_extension()
         self.resolve = link.ResolveLink()
         self._resolve_jobs = queue.Queue()
+        self._rs_seen = self._rs_retry_at = 0.0   # quando o Resolve.exe apareceu / quando tentar conectar de novo
+        self._rs_good, self._rs_fails = None, 0   # última leitura boa e quantas falhas seguidas depois dela
         threading.Thread(target=self._resolve_loop, daemon=True).start()
-        self.filmcraft = filmcraft.FilmCraftLink()
-        threading.Thread(target=self._filmcraft_loop, daemon=True).start()
         self.root.after(1000, self._link_tick)
-
-    def _filmcraft_loop(self):
-        """Lê a sequência do FilmCraft a cada 1,5 s, fora da interface (o canal dele aceita qualquer thread)."""
-        while True:
-            try:
-                self._filmcraft_state = self.filmcraft.snapshot()
-            except Exception:  # noqa: BLE001 - um FilmCraft fechando no meio da leitura não derruba o laço
-                self._filmcraft_state = None
-            time.sleep(1.5)
 
     def _install_premiere_extension(self):
         """Copia a extensão Jrector Link para a pasta de extensões do Premiere (só se mudou)."""
@@ -1655,24 +1646,24 @@ class App:
         except OSError:
             pass
 
-    @staticmethod
-    def _resolve_running():
-        try:
-            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True,
-                                 text=True, creationflags=0x08000000).stdout
-            return "Resolve.exe" in out
-        except OSError:
+    def _resolve_running(self):
+        """O Resolve.exe está aberto? Guarda o caminho dele: a instalação pode estar fora da pasta padrão."""
+        path = link.resolve_process()
+        if path is None:
             return False
+        if path:
+            self.resolve.running_path = path
+        return True
 
     RESOLVE_WARMUP = 20.0   # s depois que o Resolve.exe aparece: conectar enquanto ele abre trava o DaVinci
     RESOLVE_RETRY = 10.0    # s entre tentativas de conexão depois de uma falha
+    RESOLVE_TOLERATE = 3    # leituras ruins seguidas que ainda mantêm o "conectado" (falha passageira não pisca)
 
     def _resolve_loop(self):
         """Única thread que fala com o DaVinci (a API dele trava se usada de mais de uma): o Downloader, a Galeria,
         o Finder etc. mandam os pedidos por self._resolve_jobs."""
-        seen = retry_at = 0.0
         while True:
-            # primeiro os pedidos pendentes (importar timeline), depois a leitura da timeline
+            # primeiro os pedidos pendentes (importar timeline, Forçar conexão), depois a leitura da timeline
             try:
                 job, done = self._resolve_jobs.get_nowait()
                 try:
@@ -1683,32 +1674,75 @@ class App:
                 continue
             except queue.Empty:
                 pass
-            state = None
-            now = time.monotonic()
-            if self.resolve.installed() and self._resolve_running():
-                seen = seen or now
-                if now - seen < self.RESOLVE_WARMUP:
-                    state = None   # ainda abrindo: nem conecta
-                elif now < retry_at:
-                    state = self._resolve_state
-                else:
-                    try:
-                        state = self.resolve.snapshot()
-                    except Exception:  # noqa: BLE001 - a API do Resolve pode falhar a qualquer momento
-                        state = None
-                    if state is None:
-                        state = {"app": "resolve", "error": True, "blocked": self.resolve.blocked()}
-                        if self.resolve.resolve is None:
-                            retry_at = now + self.RESOLVE_RETRY
-            else:
-                seen = 0.0
-                self.resolve.resolve = None   # DaVinci fechado: a próxima abertura conecta do zero
-            self._resolve_state = state
+            self._resolve_state = self._resolve_read()
             try:  # espera 2 s, mas acorda na hora se chegar um pedido
                 job = self._resolve_jobs.get(timeout=2.0)
                 self._resolve_jobs.put(job)
             except queue.Empty:
                 pass
+
+    def _resolve_read(self, force=False):
+        """Uma leitura do DaVinci (só na thread dele). force=True ignora a espera de abertura e o intervalo entre
+        tentativas. Devolve o estado, None (fechado / ainda abrindo) ou um estado com error=True e o motivo."""
+        now = time.monotonic()
+        r = self.resolve
+        if not (self._resolve_running() and r.installed()):
+            self._rs_seen, self._rs_good, self._rs_fails = 0.0, None, 0
+            r.resolve = None   # DaVinci fechado: a próxima abertura conecta do zero
+            return None
+        self._rs_seen = self._rs_seen or now
+        if not force:
+            if now - self._rs_seen < self.RESOLVE_WARMUP:
+                return None   # ainda abrindo: nem conecta
+            if now < self._rs_retry_at:
+                return self._resolve_state
+        try:
+            state = r.snapshot()
+        except Exception:  # noqa: BLE001 - a API do Resolve pode falhar a qualquer momento
+            state = None
+        if state is not None:
+            self._rs_good, self._rs_fails = state, 0
+            return state
+        self._rs_fails += 1
+        if self._rs_good is not None and self._rs_fails <= self.RESOLVE_TOLERATE and not force:
+            return self._rs_good   # falha passageira: mantém a última leitura boa em vez de piscar "desconectado"
+        self._rs_good = None
+        if r.resolve is None and not force:
+            self._rs_retry_at = now + self.RESOLVE_RETRY
+        return {"app": "resolve", "error": True, "blocked": r.reason(), "waiting": r.no_project}
+
+    def force_resolve(self, done):
+        """Botão Forçar conexão: larga a conexão e o teste da API, pula a espera e conecta agora. done(resultado)
+        roda na thread da interface com {"ok", "message"} (message curta; "detail" é a explicação completa)."""
+        def job():
+            r = self.resolve
+            r.reset()
+            self._rs_seen = time.monotonic() - self.RESOLVE_WARMUP - 1
+            self._rs_retry_at, self._rs_good, self._rs_fails = 0.0, None, 0
+            running = self._resolve_running()
+            state = self._resolve_read(force=True)
+            self._resolve_state = state
+            if state and not state.get("error"):
+                self.link_pref = "resolve"   # quem clicou em forçar quer o DaVinci como editor ativo
+                where = state.get("timeline") or state.get("project") or ""
+                return {"ok": True, "message": "DaVinci conectado" + (f" · {where}" if where else ""),
+                        "detail": "Conectado ao DaVinci Resolve."}
+            if not running:
+                msg = "Abra o DaVinci Resolve e clique de novo."
+                return {"ok": False, "message": msg, "detail": msg}
+            if not r.installed():
+                msg = "Não encontrei o DaVinci instalado."
+            elif r.no_project:
+                msg = "Conectado — abra um projeto no DaVinci."
+            else:
+                msg = "O DaVinci não respondeu aos scripts."
+            return {"ok": False, "message": msg, "detail": (state or {}).get("blocked") or r.reason()}
+
+        self._resolve_jobs.put((job, lambda res: self.root.after(0, lambda: self._forced(res, done))))
+
+    def _forced(self, res, done):
+        self._link_tick()   # a barra e o resto da interface já mostram o novo estado
+        done(res)
 
     def _link_tick(self):
         if getattr(self, "_link_job", None):
@@ -1717,8 +1751,9 @@ class App:
         premiere_state = self.premiere.snapshot() if hasattr(self, "premiere") else None
         resolve_state = self._resolve_state
         resolve_ok = resolve_state if resolve_state and not resolve_state.get("error") else None
-        editors = [(n, st) for n, st in (("premiere", premiere_state), ("resolve", resolve_ok),
-                                         ("filmcraft", self._filmcraft_state)) if st]
+        editors = [(n, st) for n, st in (("premiere", premiere_state), ("resolve", resolve_ok)) if st]
+        if self.link_strict:   # o usuário escolheu um editor na cápsula do status: os outros não valem
+            editors = [(n, st) for n, st in editors if n == self.link_pref]
         self._editors = editors
         if len(editors) > 1:
             names = [n for n, _ in editors]
@@ -1743,8 +1778,9 @@ class App:
                                        fg=MAX_LINE)
             else:
                 self._draw_link_dot(False)
-                self.link_label.config(text="Nenhum editor conectado (abra o Premiere, o DaVinci ou o FilmCraft)",
-                                       fg=MUTED)
+                self.link_label.config(text=(f"{EDITOR_NAMES.get(self.link_pref, 'Premiere')} escolhido, mas não "
+                                             "conectado" if self.link_strict else
+                                             "Nenhum editor conectado (abra o Premiere ou o DaVinci)"), fg=MUTED)
             return
         name = EDITOR_NAMES.get(state["app"], "Premiere")
         files = link.timeline_files(state)
@@ -1820,14 +1856,6 @@ class App:
         self.btn_apply.set_enabled(False)
         self.btn_apply.set_text("Aplicando…")
         self.status.set(f"Cortando {len(ranges)} trechos na timeline “{state['timeline']}”…")
-        if state["app"] == "filmcraft":
-            def fc_work():
-                result = self.filmcraft.cut_in_place(ranges, mode, job["backup"], xfade_frames, job["xfade"]["audio"],
-                                                     job["xfade"]["video"], state.get("id"))
-                self.root.after(0, lambda: self._applied(result, "FilmCraft", in_place=True))
-
-            threading.Thread(target=fc_work, daemon=True).start()
-            return
         if state["app"] == "resolve":
             # o DaVinci só aceita chamadas da thread dele: vai pela fila
             self._resolve_jobs.put((lambda: self.resolve.cut_in_place(
@@ -2765,7 +2793,7 @@ class App:
             "ffmpeg_dir": self.ffmpeg_dir.get(), "auto_threshold": self.auto_threshold.get(),
             "xfade": self.xfade.get(), "xfade_ms": self.xfade_ms.get(),
             "tab": self.current_tab, "rep_on": self.rep_on.get(), "link_follow": self.link_follow.get(),
-            "link_pref": self.link_pref,
+            "link_pref": self.link_pref, "link_strict": self.link_strict,
             "fail_on": self.fail_on.get(), "fail_hes": self.fail_hes.get(), "fail_lowconf": self.fail_lowconf.get(),
             "fail_nospeech": self.fail_nospeech.get(), "rep_quality": self.rep_quality.get(),
             "link_backup": self.link_backup.get(),

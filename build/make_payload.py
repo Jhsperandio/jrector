@@ -19,10 +19,14 @@ for need in ("ffmpeg.exe", "ffprobe.exe"):
 os.makedirs(out_dir, exist_ok=True)
 zpath = os.path.join(out_dir, "payload.zip")
 total = 0
-with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+# do ffmpeg só vão o ffmpeg.exe e o ffprobe.exe: o ffplay.exe (player) tem ~230 MB e o Jrector nunca o chama
+FFMPEG_KEEP = {"ffmpeg.exe", "ffprobe.exe"}
+with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for prefix, folder in (("jrector/", jrector_dir), ("ffmpeg/", ffmpeg_dir)):
         for d, _, files in os.walk(folder):
             for f in files:
+                if prefix == "ffmpeg/" and f.lower() not in FFMPEG_KEEP:
+                    continue
                 full = os.path.join(d, f)
                 z.write(full, prefix + os.path.relpath(full, folder).replace("\\", "/"))
                 total += os.path.getsize(full)
